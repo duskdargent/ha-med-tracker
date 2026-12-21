@@ -1,0 +1,10 @@
+services:
+  med-tracker:
+    build:
+      context: ..
+      dockerfile: standalone/Dockerfile
+    restart: unless-stopped
+    ports: ["8099:8099"]
+    env_file: .env
+    volumes:
+      - ./data:/data

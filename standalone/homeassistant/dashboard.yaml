@@ -1,0 +1,47 @@
+# Paste into a NEW dashboard via the raw configuration editor (three dots > Raw configuration editor).
+# View 1 is a full screen embed of the tracker (phone, iPad, web). View 2 is a glance view.
+# If your HA is served over https (Nabu Casa or a reverse proxy), the tracker URL must also be
+# https, or the browser will block the embed. See README, "Embedding".
+title: Meds
+views:
+  - title: Tracker
+    path: tracker
+    icon: mdi:pill
+    panel: true
+    cards:
+      - type: iframe
+        url: "http://YOUR-HOST:8099/"
+        aspect_ratio: 100%
+  - title: Glance
+    path: glance
+    icon: mdi:clock-outline
+    cards:
+      - type: entities
+        title: Today
+        entities:
+          - entity: sensor.meds_due_now
+            name: Due Right Now
+          - entity: sensor.meds_lowest_days_left
+            name: Fewest Days Of Pills Left
+          - entity: sensor.meds_low_stock
+            name: Meds Running Low
+      - type: entities
+        title: Alert Channels
+        entities:
+          - input_boolean.med_notify_iphone
+          - input_boolean.med_notify_telegram
+          - input_number.med_telegram_after_nag
+      - type: horizontal-stack
+        cards:
+          - type: button
+            name: Took Morning Meds
+            icon: mdi:weather-sunny
+            tap_action:
+              action: perform-action
+              perform_action: script.took_morning_meds
+          - type: button
+            name: Took Evening Meds
+            icon: mdi:weather-night
+            tap_action:
+              action: perform-action
+              perform_action: script.took_evening_meds

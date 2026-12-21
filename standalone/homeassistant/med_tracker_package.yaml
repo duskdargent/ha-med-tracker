@@ -1,0 +1,201 @@
+# Home Assistant package for the Med Tracker app.
+# Install: put this file in /config/packages/ and make sure configuration.yaml has
+#   homeassistant:
+#     packages: !include_dir_named packages
+# Add these to secrets.yaml:
+#   med_tracker_summary_url: "http://YOUR-HOST:8099/api/ha/summary"
+#   med_tracker_take_group_url: "http://YOUR-HOST:8099/api/ha/take-group"
+#   med_tracker_action_url: "http://YOUR-HOST:8099/api/ha/action"
+#   med_tracker_key: "same value as API_KEY in the app's environment"
+#   med_tracker_webhook: "a long random string, also used in HA_WEBHOOK_URL"
+# Replace notify.mobile_app_YOUR_PHONE and notify.mobile_app_YOUR_IPAD below with your
+# real notify service names (Developer Tools > Actions, search "mobile_app").
+# Telegram: add med_telegram_chat_id to secrets.yaml (your PRIVATE chat id, not the Announcements channel).
+# Medication alerts are never sent to the shared Announcements channel.
+# NOTE: this is a first draft and has not been run against a live Home Assistant yet.
+
+rest:
+  - resource: !secret med_tracker_summary_url
+    headers:
+      X-API-Key: !secret med_tracker_key
+    scan_interval: 60
+    sensor:
+      - name: "Meds Due Now"
+        unique_id: med_tracker_due_now
+        value_template: "{{ value_json.due_now_count }}"
+        json_attributes: [due_now, next_due, next_due_at, pending_count, buckets]
+      - name: "Meds Lowest Days Left"
+        unique_id: med_tracker_lowest_days
+        unit_of_measurement: "d"
+        value_template: "{{ value_json.lowest_days_left if value_json.lowest_days_left is not none else 'unknown' }}"
+        json_attributes: [lowest_med]
+      - name: "Meds Low Stock"
+        unique_id: med_tracker_low_stock
+        value_template: "{{ value_json.low_stock_count }}"
+        json_attributes: [low_stock]
+
+rest_command:
+  med_take_group:
+    url: !secret med_tracker_take_group_url
+    method: post
+    headers:
+      X-API-Key: !secret med_tracker_key
+    content_type: "application/json"
+    payload: '{"group": "{{ group }}"}'
+  med_action:
+    url: !secret med_tracker_action_url
+    method: post
+    headers:
+      X-API-Key: !secret med_tracker_key
+    content_type: "application/json"
+    payload: '{"action": "{{ action }}"}'
+
+script:
+  took_morning_meds:
+    alias: "Took Morning Meds"
+    icon: mdi:pill
+    sequence:
+      - action: rest_command.med_take_group
+        data:
+          group: "Morning Meds"
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.meds_due_now
+  took_evening_meds:
+    alias: "Took Evening Meds"
+    icon: mdi:pill
+    sequence:
+      - action: rest_command.med_take_group
+        data:
+          group: "Evening Meds"
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.meds_due_now
+
+input_boolean:
+  med_notify_iphone:
+    name: "Meds: Alert iPhone and iPad"
+    icon: mdi:cellphone-message
+    initial: true
+  med_notify_telegram:
+    name: "Meds: Alert Telegram"
+    icon: mdi:send
+    initial: true
+
+input_number:
+  med_telegram_after_nag:
+    name: "Meds: Telegram Starts At Reminder #"
+    # 0 = Telegram gets every reminder. 1 = only the second reminder onward (about 30 min late),
+    # so Telegram acts as the "you really forgot" escalation.
+    min: 0
+    max: 2
+    step: 1
+    initial: 0
+    mode: box
+
+automation:
+  # The app decides WHEN to remind (including the "4 hours after morning meds" rule)
+  # and posts to this webhook. HA only delivers the message, to whichever channels are switched on.
+  - alias: "Meds: Deliver Reminder From Tracker"
+    id: med_tracker_deliver_reminder
+    mode: queued
+    trigger:
+      - platform: webhook
+        webhook_id: !secret med_tracker_webhook
+        allowed_methods: [POST]
+        local_only: true
+    variables:
+      actions_list: "{{ trigger.json.actions | default([]) }}"
+      nag: "{{ trigger.json.nag | default(0) | int }}"
+    action:
+      - if:
+          - condition: state
+            entity_id: input_boolean.med_notify_iphone
+            state: "on"
+        then:
+          - repeat:
+              for_each:
+                - notify.mobile_app_YOUR_PHONE
+                - notify.mobile_app_YOUR_IPAD
+              sequence:
+                - action: "{{ repeat.item }}"
+                  data:
+                    title: "{{ trigger.json.title }}"
+                    message: "{{ trigger.json.message }}"
+                    data:
+                      tag: "{{ trigger.json.tag }}"
+                      group: "meds"
+                      actions: "{{ actions_list }}"
+                      push:
+                        interruption-level: "{{ 'time-sensitive' if trigger.json.type == 'dose' else 'active' }}"
+      - if:
+          - condition: state
+            entity_id: input_boolean.med_notify_telegram
+            state: "on"
+          - condition: template
+            value_template: "{{ nag >= states('input_number.med_telegram_after_nag') | int(0) }}"
+        then:
+          - action: telegram_bot.send_message
+            data:
+              target: !secret med_telegram_chat_id
+              title: "*{{ trigger.json.title }}*"
+              message: "{{ trigger.json.message }}"
+              # One button per row: [[["Label", "/MED_TAKE|g3"]], ...]. Telegram buttons carry the same
+              # action strings as the iPhone buttons.
+              inline_keyboard: >-
+                {% set ns = namespace(rows=[]) %}
+                {% for a in actions_list %}
+                {% set ns.rows = ns.rows + [[[a.title, '/' ~ a.action]]] %}
+                {% endfor %}
+                {{ ns.rows }}
+
+  # iPhone and iPad buttons come back as events from the companion app.
+  - alias: "Meds: Handle iPhone Buttons"
+    id: med_tracker_iphone_buttons
+    mode: queued
+    trigger:
+      - platform: event
+        event_type: mobile_app_notification_action
+    condition:
+      - condition: template
+        value_template: "{{ trigger.event.data.action is defined and trigger.event.data.action.startswith('MED_') }}"
+    action:
+      - action: rest_command.med_action
+        data:
+          action: "{{ trigger.event.data.action }}"
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.meds_due_now
+
+  # Telegram buttons come back as telegram_callback events.
+  - alias: "Meds: Handle Telegram Buttons"
+    id: med_tracker_telegram_buttons
+    mode: queued
+    trigger:
+      - platform: event
+        event_type: telegram_callback
+    condition:
+      - condition: template
+        value_template: "{{ trigger.event.data.data is defined and trigger.event.data.data.startswith('/MED_') }}"
+    action:
+      - action: rest_command.med_action
+        data:
+          action: "{{ trigger.event.data.data[1:] }}"
+        response_variable: result
+      - action: telegram_bot.answer_callback_query
+        data:
+          callback_query_id: "{{ trigger.event.data.id }}"
+          message: "{{ result.content.message | default('Done') }}"
+      # Remove the buttons so a second tap cannot double log. Check on your setup, see README.
+      - if:
+          - condition: template
+            value_template: "{{ result.content.ok | default(false) }}"
+        then:
+          - action: telegram_bot.edit_replymarkup
+            data:
+              chat_id: "{{ trigger.event.data.chat_id }}"
+              message_id: "{{ trigger.event.data.message.message_id }}"
+              inline_keyboard: []
+      - action: homeassistant.update_entity
+        target:
+          entity_id: sensor.meds_due_now

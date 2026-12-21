@@ -1,0 +1,421 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Meds">
+<meta name="theme-color" content="#03a9f4">
+<link rel="manifest" href="manifest.json">
+<title>Med Tracker</title>
+<style>
+/* Home Assistant blue: #03a9f4 is HA's default primary color. --accent fills buttons and bars; --acctext is a darker blue used for text on the light tint so it stays readable. */
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2430;--mute:#6b7685;--line:#e3e7ec;--accent:#03a9f4;--acctext:#0277bd;--accent2:#e1f4fd;--warn:#b45309;--warnbg:#fef3e2;--bad:#b42318;--badbg:#fdecea;--ok:#03a9f4}
+@media(prefers-color-scheme:dark){:root{--bg:#111111;--card:#1c1c1c;--ink:#e1e1e1;--mute:#9b9b9b;--line:#2c2c2c;--accent:#03a9f4;--acctext:#4fc3f7;--accent2:#0f2a38;--warn:#f0b35a;--warnbg:#33281a;--bad:#ff8a80;--badbg:#3a1f1d;--ok:#03a9f4}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,system-ui,Segoe UI,Roboto,sans-serif;padding-bottom:84px}
+main{max-width:760px;margin:0 auto;padding:12px}
+h1{font-size:22px;margin:8px 4px 2px}.sub{color:var(--mute);margin:0 4px 12px;font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0}
+.row{display:flex;align-items:center;gap:10px}.grow{flex:1;min-width:0}.between{justify-content:space-between}
+.title{font-weight:650;font-size:17px}.mute{color:var(--mute);font-size:14px}
+.item{display:flex;align-items:center;gap:10px;padding:10px 2px;border-top:1px solid var(--line)}
+.item:first-of-type{border-top:0}
+.chk{width:30px;height:30px;border-radius:50%;border:2px solid var(--line);flex:none;display:grid;place-items:center;font-size:17px;background:transparent;color:#fff;cursor:pointer;padding:0}
+.chk.done{background:var(--ok);border-color:var(--ok)}.chk.held{border-style:dashed;opacity:.6}
+button{font:inherit;cursor:pointer}
+.btn{background:var(--accent);color:#fff;border:0;border-radius:10px;padding:10px 14px;font-weight:600}
+.btn.big{width:100%;padding:14px;font-size:17px;margin-top:8px}
+.btn.ghost{background:var(--accent2);color:var(--acctext)}.btn.sm{padding:6px 10px;font-size:14px;border-radius:8px}
+.btn.danger{background:var(--badbg);color:var(--bad)}
+.chip{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;background:var(--accent2);color:var(--acctext);font-weight:600;margin-left:6px}
+.chip.warn{background:var(--warnbg);color:var(--warn)}.chip.bad{background:var(--badbg);color:var(--bad)}
+.banner{border-radius:12px;padding:10px 12px;margin:8px 0;font-size:14px}
+.banner.warn{background:var(--warnbg);color:var(--warn)}.banner.bad{background:var(--badbg);color:var(--bad)}
+.bar{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:8px 0 4px}.bar>i{display:block;height:100%;background:var(--accent)}
+.bar.low>i{background:var(--warn)}.bar.urgent>i{background:var(--bad)}
+nav{position:fixed;bottom:0;left:0;right:0;background:var(--card);border-top:1px solid var(--line);display:flex;justify-content:space-around;padding:6px 0 max(8px,env(safe-area-inset-bottom));z-index:5}
+nav button{background:none;border:0;color:var(--mute);padding:6px 14px;font-size:13px;display:flex;flex-direction:column;align-items:center;gap:2px}
+nav button.on{color:var(--acctext);font-weight:700}nav span{font-size:20px}
+.fab{position:fixed;right:16px;bottom:78px;width:54px;height:54px;border-radius:50%;background:var(--accent);color:#fff;border:0;font-size:28px;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:6}
+dialog{border:0;border-radius:16px;padding:16px;width:min(560px,94vw);background:var(--card);color:var(--ink);max-height:90vh}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+label{display:block;font-size:13px;color:var(--mute);margin:10px 0 3px}
+input,select,textarea{width:100%;font:inherit;padding:9px 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.days{display:flex;gap:4px;margin-top:4px}.days label{margin:0;flex:1}.days input{display:none}
+.days span{display:block;text-align:center;padding:6px 0;border-radius:8px;border:1px solid var(--line);font-size:13px;color:var(--mute)}
+.days input:checked+span{background:var(--accent);color:#fff;border-color:var(--accent)}
+.slotbox{border:1px solid var(--line);border-radius:12px;padding:10px;margin:8px 0}
+.toast{position:fixed;left:50%;top:14px;transform:translateX(-50%);background:#222;color:#fff;padding:10px 16px;border-radius:12px;z-index:20;max-width:90vw;font-size:14px}
+.tabs{display:none}.tabs.on{display:block}
+.dd{position:relative}
+.ddbtn{width:100%;text-align:left;font:inherit;padding:9px 28px 9px 10px;border-radius:9px;border:1px solid var(--line);background:var(--bg);color:var(--ink);position:relative;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ddbtn::after{content:"\25BE";position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--mute)}
+.ddbtn.ph{color:var(--mute)}
+.ddlist{position:absolute;left:0;right:0;top:calc(100% + 4px);max-height:230px;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:30;padding:4px}
+.ddlist[hidden]{display:none}
+.ddopt{display:block;width:100%;text-align:left;font:inherit;background:none;border:0;color:var(--ink);padding:9px 10px;border-radius:8px}
+.ddopt.on{background:var(--accent2);color:var(--acctext);font-weight:700}
+.ddcustom{margin-top:6px}
+.members{border:1px solid var(--line);border-radius:12px;padding:4px 10px;max-height:300px;overflow:auto}
+.members label.mem{display:flex;align-items:flex-start;gap:10px;margin:0;padding:9px 0;border-bottom:1px solid var(--line);color:var(--ink);font-size:15px}
+.members label.mem:last-child{border-bottom:0}
+.members input{width:auto;margin-top:3px;flex:none}
+.members .sub{display:block;font-size:12px;color:var(--mute)}
+.atrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.atrow .btn{padding:11px 8px;font-size:15px}.atrow .btn.only{grid-column:1/-1}
+</style></head><body>
+<main>
+ <section id="t-today" class="tabs on"></section>
+ <section id="t-meds" class="tabs"></section>
+ <section id="t-history" class="tabs"></section>
+</main>
+<button class="fab" id="fab" aria-label="Add">+</button>
+<nav>
+ <button data-tab="today" class="on"><span>✓</span>Today</button>
+ <button data-tab="meds"><span>💊</span>Meds</button>
+ <button data-tab="history"><span>🕘</span>History</button>
+</nav>
+<dialog id="dlg"></dialog>
+<script>
+const $=(s,e=document)=>e.querySelector(s);
+const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+let state={tab:'today',groups:[],meds:[]};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const clock=iso=>iso?new Date(iso).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}):'';
+/* Time entry is plain text on purpose: the native time picker crashes the Home Assistant Mac app. */
+function parseTime(v){ // '' -> '', 'HH:MM' -> 'HH:MM', unreadable -> null
+  v=(v||'').trim().toLowerCase().replace(/\./g,'');
+  if(!v)return '';
+  const m=v.match(/^(\d{1,2})(?::?(\d{2}))?\s*(a|p|am|pm)?$/);
+  if(!m)return null;
+  let h=+m[1];const mi=m[2]?+m[2]:0,ap=m[3];
+  if(mi>59)return null;
+  if(ap){if(h<1||h>12)return null;if(ap[0]=='p'&&h<12)h+=12;if(ap[0]=='a'&&h==12)h=0}
+  else if(h>23)return null;
+  return String(h).padStart(2,'0')+':'+String(mi).padStart(2,'0');
+}
+const showTime=t=>t?clock('2000-01-01T'+t):'';
+/* Custom dropdowns. Native <select> opens a UIPickerView popover, which crashes the Home Assistant Mac app,
+   so every dropdown in this page is a plain button plus a list. A hidden input keeps the value, so
+   code can still read it with .value like a normal field. */
+const FORMS=['tablet','capsule','softgel','chewable','gummy','liquid','powder','injection','patch','cream or ointment','drops','inhaler','spray','suppository','other'];
+function ddHtml({id='',cls='',value='',options,placeholder='Choose',custom=false}){
+  const list=options.map(o=>Array.isArray(o)?o:[o,o]);
+  const cur=list.find(o=>String(o[0])===String(value));
+  const label=cur&&cur[0]!==''?cur[1]:'';
+  return `<div class="dd" data-dd><input type="hidden" ${id?`id="${id}"`:''} class="${cls}" value="${esc(value)}">
+    <button type="button" class="ddbtn${label?'':' ph'}" data-ddbtn>${esc(label||placeholder)}</button>
+    <div class="ddlist" hidden>${list.map(o=>`<button type="button" class="ddopt${String(o[0])===String(value)?' on':''}" data-ddv="${esc(o[0])}">${esc(o[1])}</button>`).join('')}</div></div>`;
+}
+function closeDds(except){document.querySelectorAll('.ddlist:not([hidden])').forEach(l=>{if(l!==except)l.hidden=true})}
+document.addEventListener('click',ev=>{
+  const btn=ev.target.closest('[data-ddbtn]'),opt=ev.target.closest('[data-ddv]');
+  if(btn){ev.preventDefault();const l=btn.parentElement.querySelector('.ddlist');closeDds(l);l.hidden=!l.hidden;
+    if(!l.hidden){const on=l.querySelector('.on');l.scrollTop=on?Math.max(0,on.offsetTop-70):0}return}
+  if(opt){ev.preventDefault();const dd=opt.closest('[data-dd]'),inp=dd.querySelector('input[type=hidden]'),b=dd.querySelector('[data-ddbtn]');
+    const v=opt.dataset.ddv;dd.querySelector('.ddlist').hidden=true;
+    if(v==='__custom__'){let c=dd.querySelector('.ddcustom');
+      if(!c){dd.insertAdjacentHTML('beforeend','<input class="ddcustom" type="text" autocomplete="off" placeholder="e.g. 8:05 AM">');c=dd.querySelector('.ddcustom');
+        c.oninput=()=>{inp.value=c.value};}
+      c.focus();return}
+    const c=dd.querySelector('.ddcustom');if(c)c.remove();
+    inp.value=v;b.textContent=v===''?(b.dataset.ph||opt.textContent):opt.textContent;b.classList.toggle('ph',v==='');
+    dd.querySelectorAll('.ddopt').forEach(o=>o.classList.toggle('on',o===opt));
+    inp.dispatchEvent(new Event('change',{bubbles:true}));return}
+  closeDds();
+});
+const TIME_STEPS=(()=>{const a=[];for(let m=0;m<1440;m+=15){a.push(String(Math.floor(m/60)).padStart(2,'0')+':'+String(m%60).padStart(2,'0'))}return a})();
+function timeDd({cls='',id='',value='',blank='No set time',max=''}){
+  const opts=[['',blank]];
+  let ts=TIME_STEPS.slice();if(value&&!ts.includes(value)){ts.push(value);ts.sort()}
+  if(max)ts=ts.filter(t=>t<=max);
+  ts.forEach(t=>opts.push([t,showTime(t)]));
+  opts.push(['__custom__','Other time...']);
+  return ddHtml({id,cls,value:value||'',options:opts,placeholder:blank});
+}
+const dshort=iso=>iso?new Date(iso+'T12:00:00').toLocaleDateString([],{month:'short',day:'numeric'}):'';
+const num=n=>Number.isInteger(n)?n:+(+n).toFixed(2);
+async function api(path,method='GET',body){
+  const r=await fetch('api'+path,{method,headers:body?{'Content-Type':'application/json'}:{},body:body?JSON.stringify(body):undefined});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok){const e=new Error(j.detail||'Something went wrong');e.code=j.code;throw e}
+  return j;
+}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3200)}
+async function act(fn,msg){try{await fn();if(msg)toast(msg)}catch(e){toast(e.message)}await refresh()}
+
+/* ---------------- Today ---------------- */
+function renderToday(v,meds){
+  const d=new Date(v.now);
+  let h=`<h1>${d.toLocaleDateString([],{weekday:'long',month:'long',day:'numeric'})}</h1><p class="sub">${clock(v.now)}</p>`;
+  (v.low||[]).forEach(m=>{h+=`<div class="banner ${m.urgent?'bad':'warn'}">${m.urgent?'Refill now':'Refill soon'}: <b>${esc(m.name)}</b> runs out ${dshort(m.run_out_date)} (${m.days_left} day${m.days_left==1?'':'s'})</div>`});
+  if(!v.buckets.length)h+=`<div class="card mute">Nothing scheduled today. Tap + to add a medication.</div>`;
+  v.buckets.forEach(b=>{
+    h+=`<div class="card"><div class="row between"><div class="grow"><span class="title">${esc(b.name)}</span>${b.is_group?'':''}
+      ${b.done?'<span class="chip">Done</span>':b.overdue?'<span class="chip warn">Due</span>':''}
+      <div class="mute">${b.due_at?(b.done?'':'Due '+clock(b.due_at)):'No set time'}${b.held&&!b.done?` · ${b.held} on hold`:''}</div></div></div>`;
+    b.items.forEach(i=>{
+      let sub=[i.strength,i.qty!=1?`${num(i.qty)} pills`:''].filter(Boolean).join(' · ');
+      let note='';
+      if(i.state=='taken')note=`Taken ${clock(i.taken_at)}`;
+      else if(i.state=='skipped')note='Skipped';
+      else if(i.waiting_on.length)note=`Waiting on ${i.waiting_on.map(esc).join(', ')}`;
+      else if(i.blocked)note=`OK at ${clock(i.eligible_at)}`;
+      const cls=i.state=='taken'?'done':(i.blocked?'held':'');
+      h+=`<div class="item"><button class="chk ${cls}" data-slot="${i.slot_id}" data-dose="${i.dose_id||''}" data-state="${i.state}" data-blocked="${i.blocked}" data-name="${esc(i.name)}" aria-label="toggle">${i.state=='taken'?'✓':''}</button>
+        <div class="grow"><div>${esc(i.name)}${i.is_temporary?'<span class="chip warn">Temp</span>':''}</div><div class="mute">${esc(sub)}${sub&&note?' · ':''}${note}</div></div>
+        ${i.state=='pending'?`<button class="btn sm ghost" data-skip="${i.slot_id}">Skip</button>`:''}</div>`;
+    });
+    if(b.ready>0){
+      const pend=b.items.find(i=>i.state=='pending'&&!i.blocked);
+      const kind=b.is_group?'group':'slot',id=b.is_group?b.group_id:pend.slot_id;
+      h+=b.is_group?`<button class="btn big" data-takegroup="${b.group_id}">Took all ${esc(b.name)}${b.held?` (${b.ready} ready)`:''}</button>`
+        :`<button class="btn big" data-takeslot="${pend.slot_id}">Taken</button>`;
+      /* Scheduled time is only offered once it has arrived; before then "Taken" already means now. */
+      const showDue=b.due_at&&new Date(b.due_at)<=d;
+      h+=`<div class="atrow">${showDue?`<button class="btn ghost" data-atdue="${kind}:${id}">Taken at ${clock(b.due_at)}</button>`:''}
+        <button class="btn ghost${showDue?'':' only'}" data-atcustom="${kind}:${id}" data-name="${esc(b.name)}" data-due="${b.due_at||''}">Taken at...</button></div>`;
+    }
+    h+='</div>';
+  });
+  $('#t-today').innerHTML=h;
+}
+
+/* ---------------- Meds ---------------- */
+function schedText(m){
+  if(m.as_needed)return 'As needed';
+  return m.slots.map(s=>{
+    const days=s.days_list.length==7?'daily':s.days_list.map(d=>DAYS[d]).join('/');
+    const when=s.effective_time?clock('2000-01-01T'+s.effective_time):'relative timing';
+    return `${num(s.qty)} × ${when}${s.group_name?' ('+esc(s.group_name)+')':''}, ${days}`;
+  }).join(' · ')||'No schedule';
+}
+function medCard(m){
+  const pct=m.days_left==null?100:Math.min(100,Math.round(m.days_left/Math.max(m.low_days*4,30)*100));
+  const cls=m.urgent?'urgent':m.low?'low':'';
+  let runtxt=m.days_left==null?(m.covers_course?'Enough for the whole course':(m.horizon?'Plenty on hand':'No forecast yet')):
+    `Runs out ${dshort(m.run_out_date)} (${m.days_left} day${m.days_left==1?'':'s'})`;
+  const rules=m.rules.map(r=>`≥ ${r.min_minutes%60?r.min_minutes+' min':(r.min_minutes/60)+' h'} after ${esc(r.anchor_name)}`).join('; ');
+  return `<div class="card"><div class="row between"><div class="grow">
+    <span class="title">${esc(m.generic_name||m.name)}</span>${m.is_temporary?`<span class="chip warn">Temp${m.end_date?', ends '+dshort(m.end_date):''}</span>`:''}${m.low?`<span class="chip ${m.urgent?'bad':'warn'}">Low</span>`:''}
+    <div class="mute">${[m.generic_name?m.name:'',m.strength,m.form].filter(Boolean).map(esc).join(' · ')}</div>
+    ${m.purpose?`<div class="mute">For: ${esc(m.purpose)}</div>`:''}
+    <div class="mute">${schedText(m)}</div>${rules?`<div class="mute">Spacing: ${rules}</div>`:''}</div>
+    <button class="btn sm ghost" data-edit="${m.id}">Edit</button></div>
+    <div class="bar ${cls}"><i style="width:${pct}%"></i></div>
+    <div class="row between"><span><b>${num(m.stock)}</b> on hand</span><span class="mute">${runtxt}</span></div>
+    ${m.status=='active'?`<div class="row" style="margin-top:10px;flex-wrap:wrap">
+      ${m.is_temporary?'':`<button class="btn sm" data-refill="${m.id}" data-n="30">+30</button><button class="btn sm" data-refill="${m.id}" data-n="90">+90</button>`}
+      <button class="btn sm ghost" data-refillc="${m.id}">${m.is_temporary?'Add pills':'Refill…'}</button>
+      <button class="btn sm ghost" data-count="${m.id}">Count</button>
+      ${m.as_needed?`<button class="btn sm ghost" data-extra="${m.id}">Took one</button>`:''}</div>`:
+      `<div class="row" style="margin-top:10px"><button class="btn sm ghost" data-restore="${m.id}">Restore</button></div>`}
+  </div>`;
+}
+async function renderMeds(){
+  const meds=state.meds, done=await api('/meds?status=completed'), arch=await api('/meds?status=archived');
+  let h=`<h1>Medications</h1><p class="sub">${meds.length} active · sorted regular first, temporary last</p>`;
+  h+=meds.map(medCard).join('')||'<div class="card mute">No medications yet. Tap + to add one.</div>';
+  if(done.length)h+=`<h1 style="font-size:17px;margin-top:20px">Finished Courses</h1>`+done.map(medCard).join('');
+  if(arch.length)h+=`<h1 style="font-size:17px;margin-top:20px">Stopped</h1>`+arch.map(medCard).join('');
+  h+=`<div class="card"><div class="row between"><div class="title">Groups</div><button class="btn sm ghost" data-newgroup>New group</button></div>`+
+    (state.groups.map(g=>`<div class="item"><div class="grow">${esc(g.name)} <span class="mute">${g.time?clock('2000-01-01T'+g.time):'no default time'}</span></div><button class="btn sm ghost" data-editgroup="${g.id}">Edit</button></div>`).join('')||'<div class="mute">No groups yet.</div>')+'</div>';
+  $('#t-meds').innerHTML=h;
+}
+
+/* ---------------- History ---------------- */
+async function renderHistory(){
+  const rows=await api('/history?days=14');
+  let h='<h1>History</h1><p class="sub">Last 14 days</p><div class="card">';
+  let last='';
+  rows.forEach(r=>{
+    const day=new Date(r.taken_at).toLocaleDateString([],{weekday:'short',month:'short',day:'numeric'});
+    if(day!==last){h+=`<div class="mute" style="margin-top:10px"><b>${day}</b></div>`;last=day}
+    h+=`<div class="item"><div class="grow">${esc(r.name)} <span class="mute">${esc(r.strength||'')}</span>${r.override?'<span class="chip warn">Early</span>':''}</div>
+      <div class="mute">${r.status=='skipped'?'Skipped':clock(r.taken_at)}</div>${r.status=='taken'?`<button class="btn sm ghost" data-undo="${r.id}">Undo</button>`:''}</div>`;
+  });
+  $('#t-history').innerHTML=h+(rows.length?'':'<div class="mute">Nothing logged yet.</div>')+'</div>';
+}
+
+/* ---------------- Dialogs ---------------- */
+function openDlg(html){const d=$('#dlg');d.innerHTML=html;d.showModal();return d}
+function closeDlg(){$('#dlg').close()}
+function groupDd(cls,id,sel){return ddHtml({cls,id,value:sel==null?'':String(sel),options:[['','No group'],...state.groups.map(g=>[String(g.id),g.name])],placeholder:'No group'})}
+function slotBox(s={}){
+  const days=s.days_list||[0,1,2,3,4,5,6];
+  return `<div class="slotbox" data-slotbox data-id="${s.id||''}"><div class="grid3">
+    <div><label>Group</label>${groupDd("s-group","",s.group_id)}</div>
+    <div><label>Time</label>${timeDd({cls:"s-time",value:s.time||"",blank:"Group time or relative"})}</div>
+    <div><label>Pills per dose</label><input class="s-qty" type="number" step="0.25" min="0.25" value="${s.qty??1}"></div></div>
+    <div class="days">${DAYS.map((d,i)=>`<label><input type="checkbox" class="s-day" value="${i}" ${days.includes(i)?'checked':''}><span>${d}</span></label>`).join('')}</div>
+    <button type="button" class="btn sm danger" data-rmslot style="margin-top:8px">Remove time</button></div>`;
+}
+function ruleBox(r={}, selfId){
+  const anchors=state.meds.filter(m=>m.id!=selfId).map(m=>[String(m.id),m.name]);
+  const anchorVal=r.anchor_med_id!=null?String(r.anchor_med_id):(anchors[0]?anchors[0][0]:'');
+  return `<div class="slotbox" data-rulebox><div class="grid2"><div><label>At least (hours) after taking</label>
+    <input class="r-hours" type="number" step="0.25" min="0" value="${r.min_minutes?r.min_minutes/60:4}"></div>
+    <div><label>This medication</label>${ddHtml({cls:"r-anchor",value:anchorVal,options:anchors,placeholder:"Choose a medication"})}</div></div>
+    <button type="button" class="btn sm danger" data-rmrule style="margin-top:8px">Remove rule</button></div>`;
+}
+function medForm(m){
+  const e=!!m; m=m||{};
+  const d=openDlg(`<h1 style="margin:0 0 6px">${e?'Edit':'New'} Medication</h1><form id="mf">
+   <div class="grid2"><div><label>Drug Name</label><input id="f-name" required value="${esc(m.name||'')}"></div>
+   <div><label>Nickname</label><input id="f-generic" value="${esc(m.generic_name||'')}"></div></div>
+   <div class="grid3"><div><label>Strength</label><input id="f-strength" placeholder="20 mg" value="${esc(m.strength||'')}"></div>
+   <div><label>Form</label>${ddHtml({id:"f-form",value:FORMS.includes((m.form||"").toLowerCase())?m.form.toLowerCase():(m.form||""),options:[["","Not set"],...(m.form&&!FORMS.includes(m.form.toLowerCase())?[[m.form,m.form]]:[]),...FORMS.map(f=>[f,f[0].toUpperCase()+f.slice(1)])],placeholder:"Choose"})}</div>
+   <div><label>Type</label>${ddHtml({id:"f-kind",value:m.kind||"rx",options:[["rx","RX"],["otc","OTC"],["supplement","SUPPLEMENT"]]})}</div></div>
+   <label>What it is for</label><input id="f-purpose" value="${esc(m.purpose||'')}">
+   <label>Notes</label><textarea id="f-notes" rows="2">${esc(m.notes||'')}</textarea>
+   <div class="grid3">${e?'':`<div><label>Pills on hand now</label><input id="f-stock" type="number" step="1" min="0" value="30"></div>`}
+   <div><label>Warn me when days left ≤</label><input id="f-low" type="number" min="1" value="${m.low_days??7}"></div>
+   <div><label>Usual refill size</label><input id="f-refillqty" type="number" min="1" value="${m.refill_qty??30}"></div></div>
+   <label><input type="checkbox" id="f-asneeded" style="width:auto" ${m.as_needed?'checked':''}> Only when needed (no fixed schedule)</label>
+   <div class="row between" style="margin-top:12px"><b>When I take it</b><button type="button" class="btn sm ghost" id="addslot">Add a time</button></div>
+   <div id="slots">${(m.slots||[{}]).map(slotBox).join('')}</div>
+   <div class="row between" style="margin-top:12px"><b>Spacing rules</b><button type="button" class="btn sm ghost" id="addrule">Add a rule</button></div>
+   <div class="mute">Example: Fiber at least 4 hours after Med A.</div><div id="rules">${(m.rules||[]).map(r=>ruleBox(r,m.id)).join('')}</div>
+   <div class="row" style="margin-top:16px"><button class="btn grow">Save</button><button type="button" class="btn ghost" id="cancel">Cancel</button></div>
+   ${e?`<div class="row" style="margin-top:10px"><button type="button" class="btn sm danger" id="stopmed">Stop this medication</button></div>`:''}
+  </form>`);
+  d.onclick=ev=>{
+    if(ev.target.id=='addslot')$('#slots').insertAdjacentHTML('beforeend',slotBox());
+    if(ev.target.id=='addrule'){if(!state.meds.filter(x=>x.id!=m.id).length)return toast('Add another medication first');$('#rules').insertAdjacentHTML('beforeend',ruleBox({},m.id))}
+    if(ev.target.dataset.rmslot!==undefined)ev.target.closest('[data-slotbox]').remove();
+    if(ev.target.dataset.rmrule!==undefined)ev.target.closest('[data-rulebox]').remove();
+    if(ev.target.id=='cancel')closeDlg();
+    if(ev.target.id=='stopmed'&&confirm('Stop this medication? History is kept.')){closeDlg();act(()=>api('/meds/'+m.id,'DELETE'),'Stopped')}
+  };
+  $('#mf').onsubmit=ev=>{ev.preventDefault();
+    for(const el of document.querySelectorAll('.s-time')){if(parseTime(el.value)===null)return toast("Couldn't read the time '"+el.value+"'. Try 8:00 AM or 14:30")}
+    const body={name:$('#f-name').value,generic_name:$('#f-generic').value,strength:$('#f-strength').value,form:$('#f-form').value,
+      kind:$('#f-kind').value,purpose:$('#f-purpose').value,notes:$('#f-notes').value,low_days:+$('#f-low').value||7,
+      refill_qty:+$('#f-refillqty').value||30,as_needed:$('#f-asneeded').checked,
+      slots:[...document.querySelectorAll('[data-slotbox]')].map(b=>({id:b.dataset.id?+b.dataset.id:null,
+        group_id:$('.s-group',b).value?+$('.s-group',b).value:null,time:parseTime($('.s-time',b).value)||null,qty:+$('.s-qty',b).value||1,
+        days:[...b.querySelectorAll('.s-day:checked')].map(x=>+x.value)})),
+      rules:[...document.querySelectorAll('[data-rulebox]')].map(b=>({anchor_med_id:+$('.r-anchor',b).value,min_minutes:Math.round((+$('.r-hours',b).value||0)*60)}))};
+    if(!e)body.initial_stock=+$('#f-stock').value||0;
+    closeDlg();act(()=>api(e?'/meds/'+m.id:'/meds',e?'PUT':'POST',body),'Saved');
+  };
+}
+function tempForm(){
+  const d=openDlg(`<h1 style="margin:0 0 6px">Quick Add Temporary Med</h1><p class="mute">It will remind you for the length of the course, then remove itself. No refill alerts.</p><form id="tf">
+   <div class="grid2"><div><label>Name</label><input id="t-name" required></div><div><label>Strength</label><input id="t-strength" placeholder="500 mg"></div></div>
+   <label>What it is for</label><input id="t-purpose" placeholder="e.g. strep throat">
+   <div class="grid3"><div><label>Pills per dose</label><input id="t-qty" type="number" step="0.25" value="1"></div>
+   <div><label>Times per day</label>${ddHtml({id:"t-tpd",value:"1",options:[1,2,3,4].map(n=>[String(n),String(n)])})}</div>
+   <div><label>Group (optional)</label>${groupDd("","t-group","")}</div></div>
+   <div class="grid2"><div><label>Course length (days)</label><input id="t-days" type="number" min="1" placeholder="7"></div>
+   <div><label>or total pills</label><input id="t-total" type="number" min="1" placeholder="14"></div></div>
+   <div class="row" style="margin-top:16px"><button class="btn grow">Add</button><button type="button" class="btn ghost" id="cancel">Cancel</button></div></form>`);
+  d.onclick=ev=>{if(ev.target.id=='cancel')closeDlg()};
+  $('#tf').onsubmit=ev=>{ev.preventDefault();
+    const days=+$('#t-days').value||null,total=+$('#t-total').value||null;
+    if(!days&&!total)return toast('Enter days or total pills');
+    const body={name:$('#t-name').value,strength:$('#t-strength').value,purpose:$('#t-purpose').value,qty:+$('#t-qty').value||1,
+      times_per_day:+$('#t-tpd').value,days,total_pills:days?null:total,group_id:$('#t-group').value?+$('#t-group').value:null};
+    closeDlg();act(()=>api('/temp','POST',body),'Added');
+  };
+}
+function memberRows(g){
+  const rows=[];
+  for(const m of state.meds){
+    for(const sl of (m.slots||[])){
+      const days=(sl.days_list||[]).length===7?'':(sl.days_list||[]).map(i=>DAYS[i]).join(', ');
+      const when=sl.time?showTime(sl.time):(sl.effective_time?showTime(sl.effective_time)+' (group time)':'no time set');
+      const other=sl.group_id&&sl.group_id!=g.id?`now in ${esc(sl.group_name||'another group')}, will move here`:'';
+      const sub=[when,days,other].filter(Boolean).join(' · ');
+      rows.push(`<label class="mem"><input type="checkbox" class="g-slot" value="${sl.id}" ${g.id&&sl.group_id==g.id?'checked':''}>
+        <span>${esc(m.name)}${m.strength?' '+esc(m.strength):''}<span class="sub">${sub}</span></span></label>`);
+    }
+  }
+  return rows.join('')||'<div class="mute" style="padding:10px 0">No medications with a scheduled time yet.</div>';
+}
+function groupForm(g){
+  g=g||{};
+  const d=openDlg(`<h1 style="margin:0 0 6px">${g.id?'Edit':'New'} Group</h1><form id="gf"><label>Name</label><input id="g-name" required value="${esc(g.name||'')}" placeholder="Morning Meds">
+   <label>Default time</label>${timeDd({id:"g-time",value:g.time||"",blank:"No default time"})}
+   <label>Medications in this group</label><div class="members">${memberRows(g)}</div>
+   <div class="mute" style="margin-top:4px">A medication with its own time keeps that time. Taking someone out of the group keeps its schedule.</div>
+   <div class="row" style="margin-top:16px"><button class="btn grow">Save</button><button type="button" class="btn ghost" id="cancel">Cancel</button></div>
+   ${g.id?'<div class="row" style="margin-top:10px"><button type="button" class="btn sm danger" id="delg">Delete group (meds stay)</button></div>':''}</form>`);
+  d.onclick=ev=>{if(ev.target.id=='cancel')closeDlg();if(ev.target.id=='delg'&&confirm('Delete this group?')){closeDlg();act(()=>api('/groups/'+g.id,'DELETE'))}};
+  $('#gf').onsubmit=ev=>{ev.preventDefault();const t=parseTime($('#g-time').value);if(t===null)return toast("Couldn't read the time. Try 8:00 AM or 14:30");
+    const slotIds=[...document.querySelectorAll('.g-slot:checked')].map(x=>+x.value);
+    const b={name:$('#g-name').value,time:t||null};closeDlg();
+    act(async()=>{const saved=await api(g.id?'/groups/'+g.id:'/groups',g.id?'PUT':'POST',b);
+      if(g.id||slotIds.length)await api('/groups/'+saved.id+'/members','PUT',{slot_ids:slotIds})},'Saved')};
+}
+function takenAtDialog(kind,id,name,due){
+  const n=new Date(),hhmm=x=>String(x.getHours()).padStart(2,'0')+':'+String(x.getMinutes()).padStart(2,'0');
+  const nowHm=hhmm(n);
+  const dueHm=due&&new Date(due)<=n?hhmm(new Date(due)):'';
+  const dflt=dueHm||TIME_STEPS.filter(t=>t<=nowHm).pop()||'00:00';
+  const d=openDlg(`<h1 style="margin:0 0 6px">Taken At</h1><p class="mute" style="margin:0 0 4px">What time did you take ${esc(name)}? Today only.</p>
+   <form id="af"><label>Time taken</label>${timeDd({id:"at-time",value:dflt,blank:"Choose a time",max:nowHm})}
+   <div class="row" style="margin-top:16px"><button class="btn grow">Save</button><button type="button" class="btn ghost" id="cancel">Cancel</button></div></form>`);
+  d.onclick=ev=>{if(ev.target.id=='cancel')closeDlg()};
+  $('#af').onsubmit=ev=>{ev.preventDefault();
+    const t=parseTime($('#at-time').value);
+    if(!t)return toast(t===null?"Couldn't read the time. Try 8:00 AM or 14:30":'Choose a time');
+    if(t>nowHm)return toast("That time hasn't happened yet");
+    closeDlg();
+    if(kind=='group')act(async()=>{const r=await api(`/groups/${id}/take`,'POST',{at_time:t});
+      toast(r.held.length?`Logged ${r.taken.length} at ${showTime(t)}. ${r.held.length} on hold for spacing.`:`Logged ${r.group} at ${showTime(t)}`)});
+    else act(()=>api(`/slots/${id}/take`,'POST',{at_time:t}),`Logged at ${showTime(t)}`);
+  };
+}
+function askNumber(title,label,val,cb){
+  const d=openDlg(`<h1 style="margin:0 0 6px">${title}</h1><form id="nf"><label>${label}</label><input id="nv" type="number" step="any" min="0" value="${val}" required>
+   <div class="row" style="margin-top:16px"><button class="btn grow">OK</button><button type="button" class="btn ghost" id="cancel">Cancel</button></div></form>`);
+  d.onclick=ev=>{if(ev.target.id=='cancel')closeDlg()};
+  $('#nf').onsubmit=ev=>{ev.preventDefault();const v=+$('#nv').value;closeDlg();cb(v)};
+}
+
+/* ---------------- Events ---------------- */
+document.addEventListener('click',ev=>{
+  const t=ev.target.closest('button');if(!t)return;
+  const D=t.dataset;
+  if(D.tab){state.tab=D.tab;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b==t));
+    document.querySelectorAll('.tabs').forEach(s=>s.classList.toggle('on',s.id=='t-'+D.tab));refresh();return}
+  if(t.id=='fab'){
+    const d=openDlg(`<h1 style="margin:0 0 10px">Add</h1><div style="display:grid;gap:10px">
+      <button class="btn" data-go="new">New regular medication</button><button class="btn ghost" data-go="temp">Quick add temporary med</button>
+      <button class="btn ghost" data-go="group">New group</button><button class="btn ghost" data-go="x">Cancel</button></div>`);
+    d.onclick=e2=>{const g=e2.target.dataset.go;if(!g)return;closeDlg();if(g=='new')medForm();if(g=='temp')tempForm();if(g=='group')groupForm()};return}
+  if(D.takegroup)return act(async()=>{const r=await api(`/groups/${D.takegroup}/take`,'POST',{});
+      toast(r.held.length?`Logged ${r.taken.length}. ${r.held.length} on hold for spacing.`:`Logged ${r.group}`)});
+  if(D.takeslot)return act(()=>api(`/slots/${D.takeslot}/take`,'POST',{}),'Logged');
+  if(D.atdue){const [k,id]=D.atdue.split(':');
+    if(k=='group')return act(async()=>{const r=await api(`/groups/${id}/take`,'POST',{at_due:true});
+      toast(r.held.length?`Logged ${r.taken.length} at the scheduled time. ${r.held.length} on hold for spacing.`:`Logged ${r.group} at the scheduled time`)});
+    return act(()=>api(`/slots/${id}/take`,'POST',{at_due:true}),'Logged at the scheduled time')}
+  if(D.atcustom){const [k,id]=D.atcustom.split(':');return takenAtDialog(k,id,D.name,D.due)}
+  if(D.skip)return act(()=>api(`/slots/${D.skip}/skip`,'POST'),'Skipped');
+  if(D.slot!==undefined&&t.classList.contains('chk')){
+    if(D.state=='pending'){
+      return act(async()=>{try{await api(`/slots/${D.slot}/take`,'POST',{})}catch(e){
+        if(e.code=='blocked'&&confirm(e.message+'\nTake it anyway?'))await api(`/slots/${D.slot}/take`,'POST',{override:true});else if(e.code!='blocked')throw e}});}
+    if(D.dose&&confirm('Undo this entry?'))return act(()=>api(`/doses/${D.dose}/undo`,'POST'),'Undone');return}
+  if(D.undo)return act(()=>api(`/doses/${D.undo}/undo`,'POST'),'Undone');
+  if(D.refill)return act(()=>api(`/meds/${D.refill}/refill`,'POST',{qty:+D.n}),`Added ${D.n} pills as of today`);
+  if(D.refillc)return askNumber('Refill','Pills added today',30,v=>act(()=>api(`/meds/${D.refillc}/refill`,'POST',{qty:v}),'Refill recorded'));
+  if(D.count){const m=state.meds.find(x=>x.id==D.count);return askNumber('Count Pills','Pills on hand right now',m?m.stock:0,v=>act(()=>api(`/meds/${D.count}/count`,'POST',{count:v}),'Count updated'))}
+  if(D.extra)return act(()=>api(`/meds/${D.extra}/take-extra`,'POST'),'Logged');
+  if(D.restore)return act(()=>api(`/meds/${D.restore}/restore`,'POST'),'Restored');
+  if(D.edit){api('/meds?status=active').then(ms=>{const m=ms.concat(state.done||[]).find(x=>x.id==D.edit)||state.meds.find(x=>x.id==D.edit);medForm(m)});return}
+  if(D.newgroup!==undefined)return groupForm();
+  if(D.editgroup)return groupForm(state.groups.find(g=>g.id==D.editgroup));
+});
+
+async function refresh(){
+  try{
+    [state.groups,state.meds]=await Promise.all([api('/groups'),api('/meds')]);
+    if(state.tab=='today'){const v=await api('/today');renderToday(v)}
+    if(state.tab=='meds')await renderMeds();
+    if(state.tab=='history')await renderHistory();
+  }catch(e){toast(e.message)}
+}
+refresh();setInterval(()=>{if(!$('#dlg').open)refresh()},30000);
+</script></body></html>

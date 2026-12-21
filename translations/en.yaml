@@ -1,0 +1,42 @@
+configuration:
+  timezone:
+    name: Time zone
+    description: >-
+      The time zone your medication times follow, for example America/New_York or Europe/London.
+      Use a name from the IANA list (search "tz database time zones"). If this is wrong, reminders
+      arrive at the wrong hour.
+  notify_detail:
+    name: Lock screen detail
+    description: >-
+      How much a reminder reveals on a lock screen. "generic" shows only "Time for your Morning Meds"
+      (no drug names), which is the safe choice if others can see your screen. "full" lists the actual
+      medication names.
+  nag_minutes:
+    name: Minutes between repeat reminders
+    description: >-
+      If you have not marked a dose as taken, the reminder repeats after this many minutes
+      (5 to 240). Default is 30.
+  nag_max:
+    name: Number of repeat reminders
+    description: >-
+      How many times to repeat a reminder after the first one (0 to 6). Set to 0 for a single reminder
+      with no repeats. Default is 2.
+  low_stock_hour:
+    name: Daily low-stock check hour
+    description: >-
+      The hour of the day (0 to 23, 24-hour clock) when the app sends its "running low" refill nudge.
+      For example, 9 means 9:00 AM. The nudge only goes out for medications that are low.
+  notify_services:
+    name: Phone and tablet notify services
+    description: >-
+      The Home Assistant notify services that receive reminders, one per device, for example
+      notify.mobile_app_johns_iphone. Each one belongs to a phone or tablet with the Home Assistant
+      Companion app installed. To find the exact names, open Developer Tools, then Actions, and type
+      "notify.mobile_app" in the search box. Leave the list empty to send no phone notifications.
+  telegram_chat_id:
+    name: Telegram chat ID (optional)
+    description: >-
+      Send reminders to a private Telegram chat as well. Requires the Home Assistant Telegram bot
+      integration to be set up first. Enter the numeric ID of your private chat with the bot (not a
+      group). To find it, message your bot, then look at the chat ID shown in Home Assistant's logs or
+      ask a bot such as @userinfobot. Leave blank to turn Telegram off.

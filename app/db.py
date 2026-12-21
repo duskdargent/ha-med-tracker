@@ -1,0 +1,66 @@
+"""SQLite storage. One file, no server, easy to back up (copy data/meds.db)."""
+import os
+import sqlite3
+from contextlib import contextmanager
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS groups(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, time TEXT, sort INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS meds(
+  id INTEGER PRIMARY KEY, name TEXT NOT NULL, generic_name TEXT DEFAULT '',
+  strength TEXT DEFAULT '', form TEXT DEFAULT '', purpose TEXT DEFAULT '',
+  kind TEXT DEFAULT 'rx', notes TEXT DEFAULT '', status TEXT DEFAULT 'active',
+  is_temporary INTEGER DEFAULT 0, as_needed INTEGER DEFAULT 0,
+  start_date TEXT, end_date TEXT, low_days INTEGER DEFAULT 7,
+  refill_qty REAL DEFAULT 30, completed_at TEXT, created_at TEXT);
+CREATE TABLE IF NOT EXISTS slots(
+  id INTEGER PRIMARY KEY,
+  med_id INTEGER NOT NULL REFERENCES meds(id) ON DELETE CASCADE,
+  time TEXT, qty REAL DEFAULT 1, days TEXT DEFAULT '0,1,2,3,4,5,6',
+  group_id INTEGER REFERENCES groups(id) ON DELETE SET NULL);
+CREATE TABLE IF NOT EXISTS rules(
+  id INTEGER PRIMARY KEY,
+  med_id INTEGER NOT NULL REFERENCES meds(id) ON DELETE CASCADE,
+  anchor_med_id INTEGER NOT NULL REFERENCES meds(id) ON DELETE CASCADE,
+  min_minutes INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS doses(
+  id INTEGER PRIMARY KEY,
+  med_id INTEGER NOT NULL REFERENCES meds(id) ON DELETE CASCADE,
+  slot_id INTEGER, due_date TEXT, taken_at TEXT, qty REAL, status TEXT,
+  override INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS stock_events(
+  id INTEGER PRIMARY KEY,
+  med_id INTEGER NOT NULL REFERENCES meds(id) ON DELETE CASCADE,
+  at TEXT, delta REAL, kind TEXT, note TEXT DEFAULT '', dose_id INTEGER);
+CREATE TABLE IF NOT EXISTS notif_log(key TEXT PRIMARY KEY, sent_at TEXT);
+CREATE TABLE IF NOT EXISTS snoozes(
+  id INTEGER PRIMARY KEY, target TEXT, until TEXT, fired INTEGER DEFAULT 0);
+"""
+
+
+def db_path():
+    return os.environ.get("MED_DB", "data/meds.db")
+
+
+def init_db():
+    p = db_path()
+    os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
+    c = sqlite3.connect(p)
+    c.executescript(SCHEMA)
+    c.commit()
+    c.close()
+
+
+@contextmanager
+def db():
+    c = sqlite3.connect(db_path(), timeout=10)
+    c.row_factory = sqlite3.Row
+    c.execute("PRAGMA foreign_keys=ON")
+    try:
+        yield c
+        c.commit()
+    except Exception:
+        c.rollback()
+        raise
+    finally:
+        c.close()
