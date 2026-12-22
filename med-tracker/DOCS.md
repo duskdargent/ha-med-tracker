@@ -30,6 +30,17 @@ On the Today screen, each medication or group has three ways to log a dose:
 Each medication has a **Drug Name** (as it appears on the bottle) and an optional **Nickname**. When a
 nickname is set, the Meds list shows it in bold with the drug name, strength, and form underneath.
 
+## Backup And Restore
+
+At the bottom of the **Meds** screen, **Download Backup** saves everything (medications, groups, spacing
+rules, pill counts, and history) as one `.db` file. **Restore From Backup** replaces all current data with
+a backup file. Before it does, the current data is copied to `meds.db.before-restore` inside the app's
+storage as a safety net. Use this to move to a new install, or to keep your own copy. Home Assistant backups
+also include the data, but they restore only into the same app.
+
+Tip: use a desktop web browser for downloading and uploading backups. Some phone apps handle file
+downloads poorly.
+
 ## Your data
 
 One SQLite file in the add-on's private storage. Home Assistant backups include it (the add-on is

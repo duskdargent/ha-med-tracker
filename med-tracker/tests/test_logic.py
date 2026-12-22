@@ -337,3 +337,31 @@ def test_backdated_group_take_holds_items_not_yet_eligible(c):
     L.set_now(datetime(2026, 10, 31, 13, 0))                    # Spaced is eligible now (12:05)...
     r = L.take_bucket(c, g, taken_at=datetime(2026, 10, 31, 11, 0))   # ...but was not at 11:00
     assert [t["name"] for t in r["taken"]] == ["Plain"] and r["held"] == ["Spaced"]
+
+
+def test_backup_download_and_restore_roundtrip(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+    monkeypatch.setenv("MED_DB", str(tmp_path / "live.db"))
+    monkeypatch.delenv("API_KEY", raising=False)
+    monkeypatch.delenv("APP_PASSWORD", raising=False)
+    from app.main import app
+    L.set_now(datetime(2026, 10, 31, 9, 30))
+    with TestClient(app) as cl:
+        cl.post("/api/meds", json={"name": "Keep Me", "initial_stock": 30, "slots": [{"qty": 1, "time": "09:00"}]})
+        r = cl.get("/api/backup/download")
+        assert r.status_code == 200 and r.content[:15] == b"SQLite format 3"
+        backup = r.content
+        # a different, empty install restores the backup
+        monkeypatch.setenv("MED_DB", str(tmp_path / "fresh.db"))
+        from app.db import init_db
+        init_db()
+        assert cl.get("/api/meds").json() == []
+        r = cl.post("/api/backup/restore", content=backup)
+        assert r.status_code == 200 and r.json()["meds"] == 1
+        meds = cl.get("/api/meds").json()
+        assert [m["name"] for m in meds] == ["Keep Me"] and meds[0]["stock"] == 30
+        assert (tmp_path / "fresh.db.before-restore").exists()
+        # garbage is refused and nothing changes
+        r = cl.post("/api/backup/restore", content=b"not a database")
+        assert r.status_code == 400 and len(cl.get("/api/meds").json()) == 1
+    L.set_now(None)

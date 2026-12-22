@@ -1,5 +1,5 @@
 name: Med Tracker
-version: "0.1.5"
+version: "0.1.6"
 slug: med_tracker
 description: Medication list, pill counts, run-out dates, groups, spacing rules, and reminders.
 url: https://github.com/DuskDargent/ha-med-tracker

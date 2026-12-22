@@ -64,3 +64,45 @@ def db():
         raise
     finally:
         c.close()
+
+
+REQUIRED_TABLES = {"groups", "meds", "slots", "rules", "doses", "stock_events"}
+
+
+def export_to(dest_path):
+    """Write a consistent copy of the live database to dest_path (safe while the app is running)."""
+    src = sqlite3.connect(db_path(), timeout=10)
+    out = sqlite3.connect(dest_path)
+    try:
+        src.backup(out)
+    finally:
+        out.close()
+        src.close()
+
+
+def restore_from(src_path):
+    """Replace the live database with the one at src_path. Returns counts for a confirmation message.
+    The file is checked first, and the current database is copied to <db>.before-restore beforehand."""
+    try:
+        chk = sqlite3.connect(f"file:{src_path}?mode=ro", uri=True)
+        tables = {r[0] for r in chk.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        ok = chk.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        chk.close()
+    except sqlite3.DatabaseError:
+        raise ValueError("That file is not a Med Tracker backup.")
+    if not ok or not REQUIRED_TABLES <= tables:
+        raise ValueError("That file is not a Med Tracker backup.")
+    init_db()
+    export_to(db_path() + ".before-restore")
+    src = sqlite3.connect(src_path)
+    dst = sqlite3.connect(db_path(), timeout=10)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+    init_db()   # add any tables a backup from an older version lacks
+    with db() as c:
+        return {"meds": c.execute("SELECT COUNT(*) FROM meds").fetchone()[0],
+                "doses": c.execute("SELECT COUNT(*) FROM doses").fetchone()[0],
+                "groups": c.execute("SELECT COUNT(*) FROM groups").fetchone()[0]}

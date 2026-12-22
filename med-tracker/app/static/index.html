@@ -219,6 +219,10 @@ async function renderMeds(){
   if(arch.length)h+=`<h1 style="font-size:17px;margin-top:20px">Stopped</h1>`+arch.map(medCard).join('');
   h+=`<div class="card"><div class="row between"><div class="title">Groups</div><button class="btn sm ghost" data-newgroup>New group</button></div>`+
     (state.groups.map(g=>`<div class="item"><div class="grow">${esc(g.name)} <span class="mute">${g.time?clock('2000-01-01T'+g.time):'no default time'}</span></div><button class="btn sm ghost" data-editgroup="${g.id}">Edit</button></div>`).join('')||'<div class="mute">No groups yet.</div>')+'</div>';
+  h+=`<div class="card"><div class="title">Backup And Restore</div>
+    <div class="mute" style="margin:4px 0 10px">Download everything (medications, pill counts, history) as one file. Restoring a backup replaces all current data. The current data is kept as a safety copy first.</div>
+    <div class="row" style="flex-wrap:wrap"><a class="btn sm" href="api/backup/download" download>Download Backup</a>
+    <label class="btn sm ghost" style="margin:0;color:var(--acctext);font-size:14px;display:inline-block">Restore From Backup<input type="file" id="restorefile" accept=".db,application/octet-stream" hidden></label></div></div>`;
   $('#t-meds').innerHTML=h;
 }
 
@@ -409,6 +413,18 @@ document.addEventListener('click',ev=>{
   if(D.editgroup)return groupForm(state.groups.find(g=>g.id==D.editgroup));
 });
 
+document.addEventListener('change',async ev=>{
+  if(ev.target.id!=='restorefile')return;
+  const f=ev.target.files[0];ev.target.value='';if(!f)return;
+  if(!confirm(`Replace ALL current data with the backup "${f.name}"?\nYour current data is kept as a safety copy.`))return;
+  try{
+    const r=await fetch('api/backup/restore',{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:f});
+    const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||'Restore failed');
+    toast(`Restored ${j.meds} medications, ${j.groups} groups, ${j.doses} logged doses`);
+  }catch(e){toast(e.message)}
+  await refresh();
+});
 async function refresh(){
   try{
     [state.groups,state.meds]=await Promise.all([api('/groups'),api('/meds')]);

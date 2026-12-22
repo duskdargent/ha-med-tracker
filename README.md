@@ -32,6 +32,8 @@ All data stays on your own Home Assistant. There is no cloud service, no account
   to pick the time you actually took it.
 - **Reminders:** a notification at the scheduled time, then repeats until you respond. Buttons on the
   notification let you mark it taken, snooze, or skip, without opening the app.
+- **Backup and restore:** download your whole list, pill counts, and history as one file, and restore it on
+  a new install or after a mistake.
 - **Home Assistant sensors:** `sensor.meds_due_now`, `sensor.meds_lowest_days_left`, and
   `sensor.meds_low_stock`, for dashboards and automations.
 - **Privacy-minded alerts:** by default, lock screen text is generic ("Time for your Morning Meds") and

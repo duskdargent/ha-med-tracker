@@ -12,11 +12,12 @@ from typing import List, Optional
 
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from . import logic as L
-from .db import db, init_db
+from .db import db, export_to, init_db, restore_from
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
 log = logging.getLogger("meds")
@@ -375,6 +376,38 @@ def api_history(days: int = 14):
         return L.rows(c, """SELECT d.id, d.taken_at, d.due_date, d.qty, d.status, d.override, m.name, m.strength
                             FROM doses d JOIN meds m ON m.id=d.med_id
                             WHERE d.due_date>=? ORDER BY d.taken_at DESC""", since)
+
+
+@app.get("/api/backup/download")
+def api_backup_download():
+    """The whole database as one file, to move to a new install or keep as a backup."""
+    import tempfile
+    fd, tmp = tempfile.mkstemp(suffix=".db")
+    os.close(fd)
+    export_to(tmp)
+    name = f"med-tracker-backup-{L.today().isoformat()}.db"
+    return FileResponse(tmp, media_type="application/octet-stream", filename=name,
+                        background=BackgroundTask(os.remove, tmp))
+
+
+@app.post("/api/backup/restore")
+async def api_backup_restore(request: Request):
+    """Replace everything with an uploaded backup file (raw bytes in the request body)."""
+    import tempfile
+    body = await request.body()
+    if not body or len(body) > 100 * 1024 * 1024:
+        return JSONResponse({"detail": "That file is empty or too large to be a backup."}, status_code=400)
+    fd, tmp = tempfile.mkstemp(suffix=".db")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            f.write(body)
+        try:
+            counts = await asyncio.to_thread(restore_from, tmp)
+        except ValueError as e:
+            return JSONResponse({"detail": str(e)}, status_code=400)
+    finally:
+        os.remove(tmp)
+    return {"ok": True, **counts}
 
 
 @app.get("/api/export/meds.csv")
