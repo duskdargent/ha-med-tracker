@@ -30,6 +30,27 @@ On the Today screen, each medication or group has three ways to log a dose:
 Each medication has a **Drug Name** (as it appears on the bottle) and an optional **Nickname**. When a
 nickname is set, the Meds list shows it in bold with the drug name, strength, and form underneath.
 
+## Creams And Other Meds You Don't Count
+
+In **Edit Medication**, set **Track Remaining Medication?** to **No** for anything without a countable dose.
+Reminders and logging work the same, but there is no amount on hand, run-out date, or refill alert. If you
+switch it back to **Yes**, tap **Count** to enter what you have.
+
+## Pill Photos
+
+Each medication can have one photo, so you can see which pill is which. Tap **Add photo** when adding or
+editing a medication, then zoom and drag until the pill fills the square. A small picture shows next to the
+medication on the **Today** and **Meds** screens. Tap it for a larger view with the date it was added.
+
+Tip: one pill, imprint side up, on a plain background that contrasts with it.
+
+A refill can come from a different maker and look different. When you record a refill for a medication with
+a photo, the app asks whether the new pills still match. If they do not, check with your pharmacist before
+taking them. The photo is a memory aid and does not identify a pill.
+
+Photos are cropped and shrunk on your device before they are saved, which also removes location details. They
+are stored with the rest of your data and included in backups.
+
 ## Backup And Restore
 
 At the bottom of the **Meds** screen, **Download Backup** saves everything (medications, groups, spacing

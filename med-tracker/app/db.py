@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS meds(
   kind TEXT DEFAULT 'rx', notes TEXT DEFAULT '', status TEXT DEFAULT 'active',
   is_temporary INTEGER DEFAULT 0, as_needed INTEGER DEFAULT 0,
   start_date TEXT, end_date TEXT, low_days INTEGER DEFAULT 7,
-  refill_qty REAL DEFAULT 30, completed_at TEXT, created_at TEXT);
+  refill_qty REAL DEFAULT 30, completed_at TEXT, created_at TEXT, track_stock INTEGER DEFAULT 1);
 CREATE TABLE IF NOT EXISTS slots(
   id INTEGER PRIMARY KEY,
   med_id INTEGER NOT NULL REFERENCES meds(id) ON DELETE CASCADE,
@@ -32,6 +32,9 @@ CREATE TABLE IF NOT EXISTS stock_events(
   id INTEGER PRIMARY KEY,
   med_id INTEGER NOT NULL REFERENCES meds(id) ON DELETE CASCADE,
   at TEXT, delta REAL, kind TEXT, note TEXT DEFAULT '', dose_id INTEGER);
+CREATE TABLE IF NOT EXISTS med_photos(
+  med_id INTEGER PRIMARY KEY REFERENCES meds(id) ON DELETE CASCADE,
+  image BLOB NOT NULL, tag TEXT NOT NULL, added_on TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS notif_log(key TEXT PRIMARY KEY, sent_at TEXT);
 CREATE TABLE IF NOT EXISTS snoozes(
   id INTEGER PRIMARY KEY, target TEXT, until TEXT, fired INTEGER DEFAULT 0);
@@ -42,11 +45,19 @@ def db_path():
     return os.environ.get("MED_DB", "data/meds.db")
 
 
+def _migrate(c):
+    """Add columns that databases from older versions lack. Existing meds keep their old behavior."""
+    have = {r[1] for r in c.execute("PRAGMA table_info(meds)")}
+    if "track_stock" not in have:
+        c.execute("ALTER TABLE meds ADD COLUMN track_stock INTEGER DEFAULT 1")
+
+
 def init_db():
     p = db_path()
     os.makedirs(os.path.dirname(p) or ".", exist_ok=True)
     c = sqlite3.connect(p)
     c.executescript(SCHEMA)
+    _migrate(c)
     c.commit()
     c.close()
 

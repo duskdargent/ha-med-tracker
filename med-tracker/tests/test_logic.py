@@ -365,3 +365,40 @@ def test_backup_download_and_restore_roundtrip(tmp_path, monkeypatch):
         r = cl.post("/api/backup/restore", content=b"not a database")
         assert r.status_code == 400 and len(cl.get("/api/meds").json()) == 1
     L.set_now(None)
+
+
+def test_untracked_med_has_no_stock_forecast_or_alerts(c):
+    a = med(c, "Cream", [{"time": "08:00", "qty": 1}], 30, track_stock=False)
+    v = L.med_view(c, L.need(c, "meds", a))
+    assert v["stock"] is None and v["days_left"] is None and v["low"] is False
+    assert L.stock(c, a) == 0  # no starting count is recorded
+    slot = L.rows(c, "SELECT id FROM slots WHERE med_id=?", a)[0]["id"]
+    L.take_slot(c, slot)
+    assert L.stock(c, a) == 0  # logging a dose does not count down
+    L.set_now(datetime(2026, 10, 31, 9, 30))
+    assert not [n for n in L.pending_notifications(c) if n["payload"]["type"] == "low_stock"]
+
+
+def test_turning_tracking_off_keeps_the_count_and_temp_course_running(c):
+    a = med(c, "A", [{"time": "08:00", "qty": 1}], 1, is_temporary=True, end_date="2026-11-30")
+    L.take_slot(c, L.rows(c, "SELECT id FROM slots WHERE med_id=?", a)[0]["id"])
+    L.save_med(c, {"track_stock": False}, a)
+    L.set_now(datetime(2026, 11, 2, 9, 0))
+    assert L.sweep(c) == []  # an empty count must not end an untracked course
+    L.save_med(c, {"track_stock": True}, a)
+    assert L.stock(c, a) == 0
+
+
+def test_older_database_gains_tracking_column_defaulting_to_yes(tmp_path, monkeypatch):
+    import sqlite3
+    path = str(tmp_path / "old.db")
+    old = sqlite3.connect(path)
+    old.execute("CREATE TABLE meds(id INTEGER PRIMARY KEY, name TEXT NOT NULL)")
+    old.execute("INSERT INTO meds(name) VALUES('Existing')")
+    old.commit()
+    old.close()
+    monkeypatch.setenv("MED_DB", path)
+    init_db()
+    init_db()  # safe to run on every start
+    with db() as conn:
+        assert conn.execute("SELECT track_stock FROM meds").fetchone()[0] == 1

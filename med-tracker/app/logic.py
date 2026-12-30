@@ -8,6 +8,7 @@ Key ideas
 - RULES say "this med must be at least N minutes after that med" (the fiber case).
 - Temporary meds finish themselves and never trigger refill alerts.
 """
+import hashlib
 import json
 import math
 import os
@@ -82,6 +83,39 @@ def slot_days(slot):
 def stock(c, med_id):
     r = one(c, "SELECT COALESCE(SUM(delta),0) AS s FROM stock_events WHERE med_id=?", med_id)
     return round(r["s"], 4)
+
+
+PHOTO_MAX = 1024 * 1024  # the page sends a small square JPEG, normally well under 100 KB
+
+
+def photo_info(c, med_id):
+    """What the page needs to show a photo: a tag that changes with the picture, and its date."""
+    return one(c, "SELECT tag, added_on FROM med_photos WHERE med_id=?", med_id)
+
+
+def get_photo(c, med_id):
+    r = one(c, "SELECT image, tag FROM med_photos WHERE med_id=?", med_id)
+    if not r:
+        raise NotFound("No photo for this medication")
+    return r
+
+
+def set_photo(c, med_id, data):
+    need(c, "meds", med_id)
+    if len(data) > PHOTO_MAX:
+        raise Conflict("That photo is too large", "photo")
+    if not data.startswith(b"\xff\xd8\xff"):
+        raise Conflict("That file is not a JPEG photo", "photo")
+    c.execute("""INSERT INTO med_photos(med_id,image,tag,added_on) VALUES(?,?,?,?)
+                 ON CONFLICT(med_id) DO UPDATE SET image=excluded.image, tag=excluded.tag,
+                 added_on=excluded.added_on""",
+              (med_id, data, hashlib.sha256(data).hexdigest()[:12], today().isoformat()))
+    return photo_info(c, med_id)
+
+
+def delete_photo(c, med_id):
+    need(c, "meds", med_id)
+    c.execute("DELETE FROM med_photos WHERE med_id=?", (med_id,))
 
 
 def groups_map(c):
@@ -178,6 +212,7 @@ def today_items(c, day=None):
                 "dose_id": d["id"] if d else None,
                 "taken_at": d["taken_at"] if d and d["status"] == "taken" else None,
                 "stock": st, "is_temporary": bool(m["is_temporary"]),
+            "photo": photo_info(c, m["id"]),
             })
     items.sort(key=lambda i: (i["due_at"] or "9999", i["name"]))
     return items
@@ -224,6 +259,8 @@ def daily_usage(c, med):
 def forecast(c, med):
     """Walk forward day by day, spending stock on each scheduled dose.
     The first dose we cannot fully cover is the run-out moment."""
+    if not med["track_stock"]:
+        return {"days_left": None, "run_out_date": None, "horizon": False}
     d0 = today()
     s = stock(c, med["id"])
     if med["as_needed"]:
@@ -264,12 +301,12 @@ def med_view(c, m):
     rules = rows(c, """SELECT r.id, r.anchor_med_id, r.min_minutes, a.name AS anchor_name
                        FROM rules r JOIN meds a ON a.id=r.anchor_med_id WHERE r.med_id=?""", m["id"])
     f = forecast(c, m) if m["status"] == "active" else {"days_left": None, "run_out_date": None}
-    st = stock(c, m["id"])
+    st = stock(c, m["id"]) if m["track_stock"] else None
     low = (not m["is_temporary"] and m["status"] == "active" and f.get("days_left") is not None
            and f["days_left"] <= m["low_days"])
     last_refill = one(c, "SELECT MAX(at) AS t FROM stock_events WHERE med_id=? AND kind='refill'", m["id"])
     v = dict(m)
-    v.update({"slots": slots, "rules": rules, "stock": st, "daily_usage": round(daily_usage(c, m), 3),
+    v.update({"photo": photo_info(c, m["id"]), "slots": slots, "rules": rules, "stock": st, "daily_usage": round(daily_usage(c, m), 3),
               "days_left": f.get("days_left"), "run_out_date": f.get("run_out_date"),
               "covers_course": f.get("covers_course", False), "horizon": f.get("horizon", False),
               "low": low, "urgent": bool(low and f["days_left"] <= 2),
@@ -289,7 +326,8 @@ def _insert_dose(c, med_id, slot_id, day, when, qty, status, override):
                        VALUES(?,?,?,?,?,?,?)""",
                     (med_id, slot_id, day.isoformat(), iso(when), qty, status, int(override)))
     did = cur.lastrowid
-    if status == "taken":
+    tracked = one(c, "SELECT track_stock FROM meds WHERE id=?", med_id)["track_stock"]
+    if status == "taken" and tracked:
         c.execute("INSERT INTO stock_events(med_id,at,delta,kind,dose_id) VALUES(?,?,?,?,?)",
                   (med_id, iso(when), -qty, "dose", did))
     return did
@@ -441,12 +479,12 @@ def set_count(c, med_id, count):
 # ---------------------------------------------------------------- create / update
 
 MED_COLS = ["name", "generic_name", "strength", "form", "purpose", "kind", "notes", "is_temporary",
-            "as_needed", "start_date", "end_date", "low_days", "refill_qty"]
+            "as_needed", "start_date", "end_date", "low_days", "refill_qty", "track_stock"]
 
 
 def save_med(c, d, med_id=None):
     vals = {k: d[k] for k in MED_COLS if k in d and d[k] is not None}
-    for k in ("is_temporary", "as_needed"):
+    for k in ("is_temporary", "as_needed", "track_stock"):
         if k in vals:
             vals[k] = int(bool(vals[k]))
     if med_id is None:
@@ -455,7 +493,7 @@ def save_med(c, d, med_id=None):
         cols = ",".join(vals)
         cur = c.execute(f"INSERT INTO meds({cols}) VALUES({','.join('?' * len(vals))})", list(vals.values()))
         med_id = cur.lastrowid
-        if d.get("initial_stock"):
+        if d.get("initial_stock") and vals.get("track_stock", 1):
             c.execute("INSERT INTO stock_events(med_id,at,delta,kind,note) VALUES(?,?,?,?,?)",
                       (med_id, iso(now()), d["initial_stock"], "refill", "initial count"))
     else:
@@ -525,7 +563,7 @@ def sweep(c):
     for m in rows(c, "SELECT * FROM meds WHERE status='active' AND is_temporary=1"):
         ended = m["end_date"] and d0 > date.fromisoformat(m["end_date"])
         last = one(c, "SELECT MAX(due_date) AS d FROM doses WHERE med_id=? AND status='taken'", m["id"])
-        emptied = stock(c, m["id"]) <= 0 and last and last["d"] and date.fromisoformat(last["d"]) < d0
+        emptied = m["track_stock"] and stock(c, m["id"]) <= 0 and last and last["d"] and date.fromisoformat(last["d"]) < d0
         if ended or emptied:
             c.execute("UPDATE meds SET status='completed', completed_at=? WHERE id=?", (iso(now()), m["id"]))
             done.append(m["name"])

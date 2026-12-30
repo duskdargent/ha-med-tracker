@@ -11,7 +11,7 @@ from datetime import timedelta
 from typing import List, Optional
 
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -158,6 +158,7 @@ class MedIn(BaseModel):
     end_date: Optional[str] = None
     low_days: Optional[int] = None
     refill_qty: Optional[float] = None
+    track_stock: Optional[bool] = None
     initial_stock: Optional[float] = None
     slots: Optional[List[SlotIn]] = None
     rules: Optional[List[RuleIn]] = None
@@ -275,6 +276,37 @@ def api_med_restore(mid: int):
     with db() as c:
         L.need(c, "meds", mid)
         c.execute("UPDATE meds SET status='active', completed_at=NULL WHERE id=?", (mid,))
+        return {"ok": True}
+
+
+@app.get("/api/meds/{mid}/photo")
+def api_photo(mid: int):
+    with db() as c:
+        p = L.get_photo(c, mid)
+    # The page adds the photo's tag to the address, so a changed photo is always fetched again.
+    return Response(p["image"], media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=604800", "X-Content-Type-Options": "nosniff"})
+
+
+@app.put("/api/meds/{mid}/photo")
+async def api_photo_set(mid: int, request: Request):
+    """Save the pill photo (raw JPEG bytes in the request body)."""
+    data = bytearray()
+    async for chunk in request.stream():
+        data += chunk
+        if len(data) > L.PHOTO_MAX:
+            break
+
+    def save():
+        with db() as c:
+            return L.set_photo(c, mid, bytes(data))
+    return await asyncio.to_thread(save)
+
+
+@app.delete("/api/meds/{mid}/photo")
+def api_photo_delete(mid: int):
+    with db() as c:
+        L.delete_photo(c, mid)
         return {"ok": True}
 
 
@@ -465,6 +497,12 @@ def ha_action(a: ActionIn):
 @app.get("/manifest.json")
 def manifest():
     return FileResponse(os.path.join(STATIC, "manifest.json"), media_type="application/manifest+json")
+
+
+@app.get("/")
+def index():
+    # "no-cache" means "check for a newer copy before using the saved one", so updates show up on phones.
+    return FileResponse(os.path.join(STATIC, "index.html"), headers={"Cache-Control": "no-cache"})
 
 
 app.mount("/", StaticFiles(directory=STATIC, html=True), name="static")

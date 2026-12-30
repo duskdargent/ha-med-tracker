@@ -56,12 +56,24 @@ input,select,textarea{width:100%;font:inherit;padding:9px 10px;border-radius:9px
 .ddopt{display:block;width:100%;text-align:left;font:inherit;background:none;border:0;color:var(--ink);padding:9px 10px;border-radius:8px}
 .ddopt.on{background:var(--accent2);color:var(--acctext);font-weight:700}
 .ddcustom{margin-top:6px}
+fieldset{border:0;margin:0;padding:0;min-width:0}legend{font-size:13px;color:var(--mute);margin:10px 0 3px;padding:0}
+.radios{display:flex;gap:20px}.radios label{display:flex;align-items:center;gap:8px;margin:0;padding:4px 0;color:var(--ink);font-size:16px}
+.radios input{width:auto;margin:0;accent-color:var(--accent)}
 .members{border:1px solid var(--line);border-radius:12px;padding:4px 10px;max-height:300px;overflow:auto}
 .members label.mem{display:flex;align-items:flex-start;gap:10px;margin:0;padding:9px 0;border-bottom:1px solid var(--line);color:var(--ink);font-size:15px}
 .members label.mem:last-child{border-bottom:0}
 .members input{width:auto;margin-top:3px;flex:none}
 .members .sub{display:block;font-size:12px;color:var(--mute)}
 .atrow{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.atrow .btn{padding:11px 8px;font-size:15px}.atrow .btn.only{grid-column:1/-1}
+/* Pill photos */
+.pill{flex:none;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--bg);width:46px;height:46px}
+.pill.lg{width:64px;height:64px}.pill img{display:block;width:100%;height:100%;object-fit:cover}
+.pbox{display:flex;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:4px}
+.pbox .none{width:64px;height:64px;flex:none;border:1px dashed var(--line);border-radius:10px;display:grid;place-items:center;font-size:24px;opacity:.6}
+label.pick{margin:0!important;line-height:1.4;color:var(--acctext);font-size:14px;display:inline-block;cursor:pointer}
+.crop{width:min(260px,70vw);margin:0 auto;display:block;border-radius:12px;touch-action:none;cursor:grab;background:#000}
+.bigpill{display:block;width:min(320px,76vw);margin:0 auto;border-radius:12px}
+input[type=range]{padding:0;border:0;background:none;accent-color:var(--accent)}
 </style></head><body>
 <main>
  <section id="t-today" class="tabs on"></section>
@@ -75,6 +87,7 @@ input,select,textarea{width:100%;font:inherit;padding:9px 10px;border-radius:9px
  <button data-tab="history"><span>🕘</span>History</button>
 </nav>
 <dialog id="dlg"></dialog>
+<dialog id="pdlg" aria-label="Pill photo"></dialog>
 <script>
 const $=(s,e=document)=>e.querySelector(s);
 const DAYS=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
@@ -143,6 +156,107 @@ async function api(path,method='GET',body){
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),3200)}
 async function act(fn,msg){try{await fn();if(msg)toast(msg)}catch(e){toast(e.message)}await refresh()}
 
+/* ---------------- Pill photos ----------------
+   The picture is cropped to a square and shrunk here, in the browser, before it is sent. Only the small
+   JPEG is stored, and redrawing it leaves out the location and other details a phone adds to a photo. */
+const PHOTO_PX=640;
+const photoUrl=(id,p)=>`api/meds/${id}/photo?v=${encodeURIComponent(p.tag)}`;
+const pillImg=(id,p,name,big)=>p?`<button type="button" class="pill${big?' lg':''}" data-photo="${id}" data-tag="${esc(p.tag)}" data-on="${esc(p.added_on)}" data-name="${esc(name)}" aria-label="Show photo of ${esc(name)}"><img src="${photoUrl(id,p)}" alt="" loading="lazy"></button>`:'';
+function openPhoto(html){const d=$('#pdlg');d.innerHTML=html;d.onclick=ev=>{if(ev.target==d||ev.target.closest('[data-pclose]'))d.close()};d.showModal();return d}
+function photoView(id,p,name){
+  openPhoto(`<h1 style="margin:0 0 10px">${esc(name)}</h1><img class="bigpill" src="${photoUrl(id,p)}" alt="Photo of ${esc(name)}">
+   <p class="mute" style="text-align:center">Photo added ${dshort(p.added_on)}. Refills can look different.</p>
+   <button type="button" class="btn big" data-pclose>Close</button>`);
+}
+/* A refill can come from another maker and look different, so ask while the new bottle is in hand. */
+function photoCheck(m){
+  const name=m.generic_name||m.name;
+  const d=openPhoto(`<h1 style="margin:0 0 6px">Same Pill?</h1><p class="mute" style="margin:0 0 10px">Do the new ${esc(name)} pills look like this?</p>
+   <img class="bigpill" src="${photoUrl(m.id,m.photo)}" alt="Photo of ${esc(name)}">
+   <div class="row" style="margin-top:14px"><button type="button" class="btn grow" data-pclose>Yes, same</button><button type="button" class="btn ghost grow" data-pdiff>No, different</button></div>`);
+  $('[data-pdiff]',d).onclick=()=>{d.innerHTML=`<h1 style="margin:0 0 6px">Check Before Taking</h1>
+   <p>Pharmacies sometimes switch makers, so the same medication can look different. It can also be the wrong pill. Check the bottle label, and ask your pharmacist before taking it.</p>
+   <p class="mute">Once your pharmacist says it is right, use Edit to replace the photo.</p>
+   <button type="button" class="btn big" data-pclose>OK</button>`};
+}
+async function refilled(id,fn,msg){
+  let m=null;
+  await act(async()=>{m=await fn()},msg);
+  if(m&&m.photo)photoCheck(m);
+}
+/* The photo part of the add and edit forms. Nothing is sent until the form itself is saved. */
+function photoField(box,m){
+  let img=null,x=0,y=0,z=1,turn=0,removed=false,loading=false;
+  const pick=t=>`<label class="btn sm ghost pick">${t}<input type="file" accept="image/*" hidden></label>`;
+  function draw(cv){
+    const s=Math.min(img.naturalWidth,img.naturalHeight)/z;
+    x=Math.max(s/2,Math.min(img.naturalWidth-s/2,x));y=Math.max(s/2,Math.min(img.naturalHeight-s/2,y));
+    const g=cv.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,PHOTO_PX,PHOTO_PX);
+    g.imageSmoothingQuality='high';
+    g.save();g.translate(PHOTO_PX/2,PHOTO_PX/2);g.rotate(turn*Math.PI/2);g.drawImage(img,x-s/2,y-s/2,s,s,-PHOTO_PX/2,-PHOTO_PX/2,PHOTO_PX,PHOTO_PX);g.restore();
+    return s;
+  }
+  function show(){
+    const has=m&&m.photo&&!removed;
+    if(img){
+      box.innerHTML=`<div class="slotbox"><canvas class="crop" width="${PHOTO_PX}" height="${PHOTO_PX}"></canvas>
+       <label>Zoom</label><input type="range" min="1" max="8" step="0.05" value="${z}" aria-label="Zoom">
+       <div class="mute" style="margin:4px 0 8px">Zoom in and drag until the pill fills the square.</div>
+       <div class="row" style="flex-wrap:wrap"><button type="button" class="btn sm ghost" data-pturn>Rotate</button>${pick('Different photo')}<button type="button" class="btn sm danger" data-pundo>Discard</button></div></div>`;
+      const cv=$('canvas',box);let s=draw(cv),from=null;
+      $('input[type=range]',box).oninput=ev=>{z=+ev.target.value;s=draw(cv)};
+      cv.onpointerdown=ev=>{from=[ev.clientX,ev.clientY];cv.setPointerCapture(ev.pointerId)};
+      cv.onpointermove=ev=>{if(!from)return;const k=s/cv.getBoundingClientRect().width;
+        let dx=(ev.clientX-from[0])*k,dy=(ev.clientY-from[1])*k;
+        for(let i=0;i<turn;i++)[dx,dy]=[dy,-dx]; /* screen direction to photo direction */
+        x-=dx;y-=dy;from=[ev.clientX,ev.clientY];draw(cv)};
+      cv.onpointerup=cv.onpointercancel=()=>{from=null};
+      $('[data-pturn]',box).onclick=()=>{turn=(turn+1)%4;s=draw(cv)};
+      $('[data-pundo]',box).onclick=()=>{img=null;show()};
+    }else{
+      box.innerHTML=`<div class="pbox">${has?`<img class="pill lg" src="${photoUrl(m.id,m.photo)}" alt="Current photo">`:'<div class="none" aria-hidden="true">💊</div>'}
+       <div class="grow"><div class="mute" style="margin-bottom:6px">${has?'Added '+dshort(m.photo.added_on):'So you can see which pill is which'}</div>
+       <div class="row" style="flex-wrap:wrap">${pick(has?'Replace photo':'Add photo')}${has?'<button type="button" class="btn sm danger" data-prm>Remove</button>':''}</div></div></div>`;
+      const rm=$('[data-prm]',box);if(rm)rm.onclick=()=>{removed=true;show()};
+    }
+    $('input[type=file]',box).onchange=ev=>{
+      const f=ev.target.files[0];ev.target.value='';if(!f)return;
+      const n=new Image(),u=URL.createObjectURL(f);loading=true;
+      n.onload=()=>{URL.revokeObjectURL(u);loading=false;img=n;z=1;turn=0;x=n.naturalWidth/2;y=n.naturalHeight/2;show()};
+      n.onerror=()=>{URL.revokeObjectURL(u);loading=false;show();
+        box.insertAdjacentHTML('beforeend',`<div class="mute" style="color:var(--bad);margin-top:4px">Couldn't open that photo. Try a JPEG or PNG.</div>`)};
+      n.src=u;
+    };
+  }
+  show();
+  return {
+    busy:()=>loading,
+    /* Returns the step to run once the medication is saved, or null when the photo did not change. */
+    async prepare(){
+      if(img){
+        const blob=await new Promise(r=>$('canvas',box).toBlob(r,'image/jpeg',.85));
+        if(!blob)throw new Error("Couldn't prepare that photo");
+        return async id=>{
+          const r=await fetch(`api/meds/${id}/photo`,{method:'PUT',headers:{'Content-Type':'image/jpeg'},body:blob});
+          if(!r.ok){const j=await r.json().catch(()=>({}));throw new Error(j.detail||'the photo did not upload')}};
+      }
+      if(removed&&m&&m.photo)return id=>api(`/meds/${id}/photo`,'DELETE');
+      return null;
+    }};
+}
+/* Save the medication first, then its photo. A photo problem never loses the medication. */
+let saving=false;
+async function saveWithPhoto(photo,save,msg){
+  if(saving)return;
+  if(photo.busy())return toast('One moment, the photo is still loading');
+  let step;
+  saving=true;
+  try{step=await photo.prepare()}catch(e){return toast(e.message)}finally{saving=false}
+  closeDlg();
+  act(async()=>{const saved=await save();
+    if(step)try{await step(saved.id)}catch(e){throw new Error(`${msg}, but the photo wasn't: ${e.message}`)}},msg);
+}
+
 /* ---------------- Today ---------------- */
 function renderToday(v,meds){
   const d=new Date(v.now);
@@ -162,7 +276,7 @@ function renderToday(v,meds){
       else if(i.blocked)note=`OK at ${clock(i.eligible_at)}`;
       const cls=i.state=='taken'?'done':(i.blocked?'held':'');
       h+=`<div class="item"><button class="chk ${cls}" data-slot="${i.slot_id}" data-dose="${i.dose_id||''}" data-state="${i.state}" data-blocked="${i.blocked}" data-name="${esc(i.name)}" aria-label="toggle">${i.state=='taken'?'✓':''}</button>
-        <div class="grow"><div>${esc(i.name)}${i.is_temporary?'<span class="chip warn">Temp</span>':''}</div><div class="mute">${esc(sub)}${sub&&note?' · ':''}${note}</div></div>
+        ${pillImg(i.med_id,i.photo,i.name)}<div class="grow"><div>${esc(i.name)}${i.is_temporary?'<span class="chip warn">Temp</span>':''}</div><div class="mute">${esc(sub)}${sub&&note?' · ':''}${note}</div></div>
         ${i.state=='pending'?`<button class="btn sm ghost" data-skip="${i.slot_id}">Skip</button>`:''}</div>`;
     });
     if(b.ready>0){
@@ -195,18 +309,18 @@ function medCard(m){
   let runtxt=m.days_left==null?(m.covers_course?'Enough for the whole course':(m.horizon?'Plenty on hand':'No forecast yet')):
     `Runs out ${dshort(m.run_out_date)} (${m.days_left} day${m.days_left==1?'':'s'})`;
   const rules=m.rules.map(r=>`≥ ${r.min_minutes%60?r.min_minutes+' min':(r.min_minutes/60)+' h'} after ${esc(r.anchor_name)}`).join('; ');
-  return `<div class="card"><div class="row between"><div class="grow">
+  return `<div class="card"><div class="row between">${pillImg(m.id,m.photo,m.generic_name||m.name,true)}<div class="grow">
     <span class="title">${esc(m.generic_name||m.name)}</span>${m.is_temporary?`<span class="chip warn">Temp${m.end_date?', ends '+dshort(m.end_date):''}</span>`:''}${m.low?`<span class="chip ${m.urgent?'bad':'warn'}">Low</span>`:''}
     <div class="mute">${[m.generic_name?m.name:'',m.strength,m.form].filter(Boolean).map(esc).join(' · ')}</div>
     ${m.purpose?`<div class="mute">For: ${esc(m.purpose)}</div>`:''}
     <div class="mute">${schedText(m)}</div>${rules?`<div class="mute">Spacing: ${rules}</div>`:''}</div>
     <button class="btn sm ghost" data-edit="${m.id}">Edit</button></div>
-    <div class="bar ${cls}"><i style="width:${pct}%"></i></div>
-    <div class="row between"><span><b>${num(m.stock)}</b> on hand</span><span class="mute">${runtxt}</span></div>
+    ${m.track_stock?`<div class="bar ${cls}"><i style="width:${pct}%"></i></div>
+    <div class="row between"><span><b>${num(m.stock)}</b> on hand</span><span class="mute">${runtxt}</span></div>`:''}
     ${m.status=='active'?`<div class="row" style="margin-top:10px;flex-wrap:wrap">
-      ${m.is_temporary?'':`<button class="btn sm" data-refill="${m.id}" data-n="30">+30</button><button class="btn sm" data-refill="${m.id}" data-n="90">+90</button>`}
-      <button class="btn sm ghost" data-refillc="${m.id}">${m.is_temporary?'Add pills':'Refill…'}</button>
-      <button class="btn sm ghost" data-count="${m.id}">Count</button>
+      ${!m.track_stock||m.is_temporary?'':`<button class="btn sm" data-refill="${m.id}" data-n="30">+30</button><button class="btn sm" data-refill="${m.id}" data-n="90">+90</button>`}
+      ${m.track_stock?`<button class="btn sm ghost" data-refillc="${m.id}">${m.is_temporary?'Add pills':'Refill…'}</button>
+      <button class="btn sm ghost" data-count="${m.id}">Count</button>`:''}
       ${m.as_needed?`<button class="btn sm ghost" data-extra="${m.id}">Took one</button>`:''}</div>`:
       `<div class="row" style="margin-top:10px"><button class="btn sm ghost" data-restore="${m.id}">Restore</button></div>`}
   </div>`;
@@ -246,7 +360,7 @@ function closeDlg(){$('#dlg').close()}
 function groupDd(cls,id,sel){return ddHtml({cls,id,value:sel==null?'':String(sel),options:[['','No group'],...state.groups.map(g=>[String(g.id),g.name])],placeholder:'No group'})}
 function slotBox(s={}){
   const days=s.days_list||[0,1,2,3,4,5,6];
-  return `<div class="slotbox" data-slotbox data-id="${s.id||''}"><div class="grid3">
+  return `<div class="slotbox" data-slotbox data-id="${s.id||''}"><div class="grid2">
     <div><label>Group</label>${groupDd("s-group","",s.group_id)}</div>
     <div><label>Time</label>${timeDd({cls:"s-time",value:s.time||"",blank:"Group time or relative"})}</div>
     <div><label>Pills per dose</label><input class="s-qty" type="number" step="0.25" min="0.25" value="${s.qty??1}"></div></div>
@@ -269,19 +383,24 @@ function medForm(m){
    <div class="grid3"><div><label>Strength</label><input id="f-strength" placeholder="20 mg" value="${esc(m.strength||'')}"></div>
    <div><label>Form</label>${ddHtml({id:"f-form",value:FORMS.includes((m.form||"").toLowerCase())?m.form.toLowerCase():(m.form||""),options:[["","Not set"],...(m.form&&!FORMS.includes(m.form.toLowerCase())?[[m.form,m.form]]:[]),...FORMS.map(f=>[f,f[0].toUpperCase()+f.slice(1)])],placeholder:"Choose"})}</div>
    <div><label>Type</label>${ddHtml({id:"f-kind",value:m.kind||"rx",options:[["rx","RX"],["otc","OTC"],["supplement","SUPPLEMENT"]]})}</div></div>
+   <label>Photo of the pill</label><div id="f-photo"></div>
    <label>What it is for</label><input id="f-purpose" value="${esc(m.purpose||'')}">
    <label>Notes</label><textarea id="f-notes" rows="2">${esc(m.notes||'')}</textarea>
-   <div class="grid3">${e?'':`<div><label>Pills on hand now</label><input id="f-stock" type="number" step="1" min="0" value="30"></div>`}
+   <fieldset><legend>Track Remaining Medication?</legend><div class="radios">
+    <label><input type="radio" name="f-track" value="1" ${m.track_stock===0?'':'checked'}>Yes</label>
+    <label><input type="radio" name="f-track" value="0" ${m.track_stock===0?'checked':''}>No</label></div></fieldset>
+   <fieldset id="f-stockfields" ${m.track_stock===0?'hidden disabled':''}><div class="grid3">${e?'':`<div><label>Pills on hand now</label><input id="f-stock" type="number" step="1" min="0" value="30"></div>`}
    <div><label>Warn me when days left ≤</label><input id="f-low" type="number" min="1" value="${m.low_days??7}"></div>
-   <div><label>Usual refill size</label><input id="f-refillqty" type="number" min="1" value="${m.refill_qty??30}"></div></div>
-   <label><input type="checkbox" id="f-asneeded" style="width:auto" ${m.as_needed?'checked':''}> Only when needed (no fixed schedule)</label>
+   <div><label>Usual refill size</label><input id="f-refillqty" type="number" min="1" value="${m.refill_qty??30}"></div></div></fieldset>
    <div class="row between" style="margin-top:12px"><b>When I take it</b><button type="button" class="btn sm ghost" id="addslot">Add a time</button></div>
+   <label><input type="checkbox" id="f-asneeded" style="width:auto" ${m.as_needed?'checked':''}> Only when needed (no fixed schedule)</label>
    <div id="slots">${(m.slots||[{}]).map(slotBox).join('')}</div>
    <div class="row between" style="margin-top:12px"><b>Spacing rules</b><button type="button" class="btn sm ghost" id="addrule">Add a rule</button></div>
    <div class="mute">Example: Fiber at least 4 hours after Med A.</div><div id="rules">${(m.rules||[]).map(r=>ruleBox(r,m.id)).join('')}</div>
    <div class="row" style="margin-top:16px"><button class="btn grow">Save</button><button type="button" class="btn ghost" id="cancel">Cancel</button></div>
    ${e?`<div class="row" style="margin-top:10px"><button type="button" class="btn sm danger" id="stopmed">Stop this medication</button></div>`:''}
   </form>`);
+  const photo=photoField($('#f-photo'),m);
   d.onclick=ev=>{
     if(ev.target.id=='addslot')$('#slots').insertAdjacentHTML('beforeend',slotBox());
     if(ev.target.id=='addrule'){if(!state.meds.filter(x=>x.id!=m.id).length)return toast('Add another medication first');$('#rules').insertAdjacentHTML('beforeend',ruleBox({},m.id))}
@@ -290,36 +409,40 @@ function medForm(m){
     if(ev.target.id=='cancel')closeDlg();
     if(ev.target.id=='stopmed'&&confirm('Stop this medication? History is kept.')){closeDlg();act(()=>api('/meds/'+m.id,'DELETE'),'Stopped')}
   };
+  $('#mf').onchange=ev=>{if(ev.target.name!=='f-track')return;
+    const f=$('#f-stockfields');f.hidden=f.disabled=ev.target.value==='0'};
   $('#mf').onsubmit=ev=>{ev.preventDefault();
     for(const el of document.querySelectorAll('.s-time')){if(parseTime(el.value)===null)return toast("Couldn't read the time '"+el.value+"'. Try 8:00 AM or 14:30")}
     const body={name:$('#f-name').value,generic_name:$('#f-generic').value,strength:$('#f-strength').value,form:$('#f-form').value,
       kind:$('#f-kind').value,purpose:$('#f-purpose').value,notes:$('#f-notes').value,low_days:+$('#f-low').value||7,
-      refill_qty:+$('#f-refillqty').value||30,as_needed:$('#f-asneeded').checked,
+      refill_qty:+$('#f-refillqty').value||30,as_needed:$('#f-asneeded').checked,track_stock:$('input[name=f-track]:checked').value==='1',
       slots:[...document.querySelectorAll('[data-slotbox]')].map(b=>({id:b.dataset.id?+b.dataset.id:null,
         group_id:$('.s-group',b).value?+$('.s-group',b).value:null,time:parseTime($('.s-time',b).value)||null,qty:+$('.s-qty',b).value||1,
         days:[...b.querySelectorAll('.s-day:checked')].map(x=>+x.value)})),
       rules:[...document.querySelectorAll('[data-rulebox]')].map(b=>({anchor_med_id:+$('.r-anchor',b).value,min_minutes:Math.round((+$('.r-hours',b).value||0)*60)}))};
-    if(!e)body.initial_stock=+$('#f-stock').value||0;
-    closeDlg();act(()=>api(e?'/meds/'+m.id:'/meds',e?'PUT':'POST',body),'Saved');
+    if(!e&&body.track_stock)body.initial_stock=+$('#f-stock').value||0;
+    saveWithPhoto(photo,()=>api(e?'/meds/'+m.id:'/meds',e?'PUT':'POST',body),'Saved');
   };
 }
 function tempForm(){
   const d=openDlg(`<h1 style="margin:0 0 6px">Quick Add Temporary Med</h1><p class="mute">It will remind you for the length of the course, then remove itself. No refill alerts.</p><form id="tf">
    <div class="grid2"><div><label>Name</label><input id="t-name" required></div><div><label>Strength</label><input id="t-strength" placeholder="500 mg"></div></div>
    <label>What it is for</label><input id="t-purpose" placeholder="e.g. strep throat">
+   <label>Photo of the pill</label><div id="t-photo"></div>
    <div class="grid3"><div><label>Pills per dose</label><input id="t-qty" type="number" step="0.25" value="1"></div>
    <div><label>Times per day</label>${ddHtml({id:"t-tpd",value:"1",options:[1,2,3,4].map(n=>[String(n),String(n)])})}</div>
    <div><label>Group (optional)</label>${groupDd("","t-group","")}</div></div>
    <div class="grid2"><div><label>Course length (days)</label><input id="t-days" type="number" min="1" placeholder="7"></div>
    <div><label>or total pills</label><input id="t-total" type="number" min="1" placeholder="14"></div></div>
    <div class="row" style="margin-top:16px"><button class="btn grow">Add</button><button type="button" class="btn ghost" id="cancel">Cancel</button></div></form>`);
+  const photo=photoField($('#t-photo'));
   d.onclick=ev=>{if(ev.target.id=='cancel')closeDlg()};
   $('#tf').onsubmit=ev=>{ev.preventDefault();
     const days=+$('#t-days').value||null,total=+$('#t-total').value||null;
     if(!days&&!total)return toast('Enter days or total pills');
     const body={name:$('#t-name').value,strength:$('#t-strength').value,purpose:$('#t-purpose').value,qty:+$('#t-qty').value||1,
       times_per_day:+$('#t-tpd').value,days,total_pills:days?null:total,group_id:$('#t-group').value?+$('#t-group').value:null};
-    closeDlg();act(()=>api('/temp','POST',body),'Added');
+    saveWithPhoto(photo,()=>api('/temp','POST',body),'Added');
   };
 }
 function memberRows(g){
@@ -403,8 +526,9 @@ document.addEventListener('click',ev=>{
         if(e.code=='blocked'&&confirm(e.message+'\nTake it anyway?'))await api(`/slots/${D.slot}/take`,'POST',{override:true});else if(e.code!='blocked')throw e}});}
     if(D.dose&&confirm('Undo this entry?'))return act(()=>api(`/doses/${D.dose}/undo`,'POST'),'Undone');return}
   if(D.undo)return act(()=>api(`/doses/${D.undo}/undo`,'POST'),'Undone');
-  if(D.refill)return act(()=>api(`/meds/${D.refill}/refill`,'POST',{qty:+D.n}),`Added ${D.n} pills as of today`);
-  if(D.refillc)return askNumber('Refill','Pills added today',30,v=>act(()=>api(`/meds/${D.refillc}/refill`,'POST',{qty:v}),'Refill recorded'));
+  if(D.photo)return photoView(D.photo,{tag:D.tag,added_on:D.on},D.name);
+  if(D.refill)return refilled(D.refill,()=>api(`/meds/${D.refill}/refill`,'POST',{qty:+D.n}),`Added ${D.n} pills as of today`);
+  if(D.refillc)return askNumber('Refill','Pills added today',30,v=>refilled(D.refillc,()=>api(`/meds/${D.refillc}/refill`,'POST',{qty:v}),'Refill recorded'));
   if(D.count){const m=state.meds.find(x=>x.id==D.count);return askNumber('Count Pills','Pills on hand right now',m?m.stock:0,v=>act(()=>api(`/meds/${D.count}/count`,'POST',{count:v}),'Count updated'))}
   if(D.extra)return act(()=>api(`/meds/${D.extra}/take-extra`,'POST'),'Logged');
   if(D.restore)return act(()=>api(`/meds/${D.restore}/restore`,'POST'),'Restored');
@@ -433,5 +557,5 @@ async function refresh(){
     if(state.tab=='history')await renderHistory();
   }catch(e){toast(e.message)}
 }
-refresh();setInterval(()=>{if(!$('#dlg').open)refresh()},30000);
+refresh();setInterval(()=>{if(!$('#dlg').open&&!$('#pdlg').open)refresh()},30000);
 </script></body></html>

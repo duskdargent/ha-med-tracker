@@ -2,7 +2,7 @@
 
 A Home Assistant app for keeping track of your medications: what you take, when you take it,
 how many pills are left, and when you will run out. It can send reminders through any HA Companion
-Apps (like on your phone or tablet) or optionally through Telegram if you have that integration setup.
+App (like on your phone or tablet) or optionally through Telegram if you have that integration setup.
 
 As someone with ADHD, I had a really hard time not only tracking if and when I took my daily
 medication, but how many pills I had left before I needed a refill. This is my attempt
@@ -19,7 +19,11 @@ All data stays on your own Home Assistant. There is no cloud service, no account
 
 - **Medication list:** drug name, nickname, strength, form, what it is for, notes, one or more dose times
   per medication, and weekday pickers for meds you do not take every day.
+- **Pill photos:** an optional small photo next to each medication, with a reminder to check it when a refill
+  looks different.
 - **Pills on hand:** a running count. Logging a dose subtracts, a refill adds, and Count corrects any drift.
+- **Untracked meds:** set **Track Remaining Medication?** to **No** (for creams and the like) to skip counts,
+  run-out dates, and refill alerts.
 - **Run-out forecast:** walks through every future scheduled dose against your stock, so weekday-only
   meds and multi-pill doses are exact. Warns 7 days ahead by default (adjustable per medication) and
   turns urgent at 2 days.
@@ -111,4 +115,4 @@ Home Assistant OS is in `med-tracker/standalone`.
 
 ## License
 
-<!-- TODO: choose a license before publishing (MIT is a common, permissive choice) and add a LICENSE file. -->
+MIT. See LICENSE.
